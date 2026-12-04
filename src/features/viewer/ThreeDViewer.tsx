@@ -19,6 +19,8 @@ import { useSelection, setSelection, toggle, clear } from '../../store/selection
 import ModelBrowser from '../browser/ModelBrowser';
 import PropertyBrowser from '../browser/PropertyBrowser';
 import { normalizeSpatialStructure, type TreeNode } from '../browser/spatialTree';
+import FormaPicker from '../forma/FormaPicker';
+import { rememberModels, type FormaApi, type FormaModelRef } from '../../data/FormaApi';
 import styles from './ThreeDViewer.module.css';
 
 /** localStorage key remembering whether the side panel is open. */
@@ -33,7 +35,7 @@ type ViewerStatus =
   | { tag: 'idle' }
   | { tag: 'initializing' }
   | { tag: 'ready' }
-  | { tag: 'loading'; percent: number; step?: string }
+  | { tag: 'loading'; percent: number; step?: string; label?: string }
   | { tag: 'loaded'; model: LoadedModel }
   | { tag: 'error'; message: string };
 
@@ -61,6 +63,17 @@ export interface ThreeDViewerProps {
    * rebuilt in the scene.
    */
   voids?: VoidRow[];
+  /**
+   * Models from Forma (Autodesk Docs) through the Void Manager API. Omitted when the viewer
+   * works from a local .db: then there is no API to sign in with.
+   */
+  forma?: {
+    api: FormaApi;
+    /** Void Manager project the models belong to; the last models are remembered per project. */
+    project: string | null;
+    /** Open the picker at once (coming back from Autodesk sign-in). */
+    openOnMount?: boolean;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +81,7 @@ export interface ThreeDViewerProps {
 // ---------------------------------------------------------------------------
 
 const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
-  function ThreeDViewer({ voids = [] }, ref) {
+  function ThreeDViewer({ voids = [], forma }, ref) {
     // Unified selection store (any source: grid / viewer / browser).
     const selection = useSelection();
 
@@ -101,6 +114,10 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     const [propertiesLoading, setPropertiesLoading] = useState(false);
     const [sectionActive, setSectionActive] = useState(false);
 
+    // Forma picker, and the names of loaded models (a model loaded twice would be duplicated).
+    const [formaOpen, setFormaOpen] = useState(forma?.openOnMount === true);
+    const loadedNamesRef = useRef(new Set<string>());
+
     // -------------------------------------------------------------------------
     // Imperative handle — M6 config caching
     // -------------------------------------------------------------------------
@@ -121,6 +138,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         setStatus({ tag: 'loading', percent: 100 });
         try {
           const model = await ctrl.loadFragmentModel(id, bytes);
+          loadedNamesRef.current.add(id);
           setStatus({ tag: 'loaded', model });
         } catch (e) {
           console.error('[ThreeDViewer] loadFragments failed', e);
@@ -352,6 +370,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         const model = await ctrl.loadIfc(bytes, name, ({ percent }) => {
           setStatus({ tag: 'loading', percent, step });
         });
+        loadedNamesRef.current.add(name);
         setStatus({ tag: 'loaded', model });
         return true;
       } catch (e) {
@@ -360,6 +379,35 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         return false;
       }
     }, []);
+
+    // -------------------------------------------------------------------------
+    // Models from Forma: download each (latest version) and load it, one after another
+    // -------------------------------------------------------------------------
+    const loadFromForma = useCallback(async (api: FormaApi, project: string | null, models: FormaModelRef[]) => {
+      setFormaOpen(false);
+      rememberModels(project, models);
+      if (!controllerRef.current && initPromiseRef.current) await initPromiseRef.current;
+
+      const toLoad = models.filter((m) => !loadedNamesRef.current.has(modelName(m.name)));
+      if (toLoad.length === 0) {
+        setStatus({ tag: 'error', message: 'These models are already loaded. Reload the page to load newer versions.' });
+        return;
+      }
+      for (const [i, model] of toLoad.entries()) {
+        const step = toLoad.length > 1 ? `${i + 1}/${toLoad.length}` : undefined;
+        const label = `Downloading ${model.name}`;
+        setStatus({ tag: 'loading', percent: 0, step, label });
+        let file;
+        try {
+          file = await api.download(model, (percent) => setStatus({ tag: 'loading', percent, step, label }));
+        } catch (e) {
+          console.error('[ThreeDViewer] Forma download failed', e);
+          setStatus({ tag: 'error', message: `${model.name}: ${e instanceof Error ? e.message : String(e)}` });
+          return;
+        }
+        if (!(await handleFileBytes(file.bytes, modelName(model.name), step))) return;
+      }
+    }, [handleFileBytes]);
 
     // -------------------------------------------------------------------------
     // File input change handler
@@ -397,7 +445,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         case 'ready':
           return 'Ready — load an IFC file';
         case 'loading':
-          return `Loading IFC${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`;
+          return `${status.label ?? 'Loading IFC'}${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`;
         case 'loaded':
           return `Loaded ${status.model.elementCount} elements`;
         case 'error':
@@ -446,6 +494,19 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
                 ? `Loading${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`
                 : 'Load IFC'}
             </button>
+
+            {forma && (
+              <button
+                type="button"
+                className={styles.loadBtn}
+                onClick={() => setFormaOpen(true)}
+                disabled={isLoading || !canLoad}
+                data-testid="forma-open"
+                title="Open IFC models from your Forma (Autodesk Docs) projects; signs in with Autodesk"
+              >
+                From Forma…
+              </button>
+            )}
 
             {/* Visible, reachable file input for Playwright E2E + non-button access */}
             <input
@@ -534,6 +595,15 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
             </span>
           </div>
 
+          {forma && formaOpen && (
+            <FormaPicker
+              api={forma.api}
+              project={forma.project}
+              onClose={() => setFormaOpen(false)}
+              onLoad={(models) => void loadFromForma(forma.api, forma.project, models)}
+            />
+          )}
+
           {/* Error overlay (in addition to status badge) */}
           {status.tag === 'error' && (
             <div className={styles.errorOverlay}>
@@ -586,5 +656,10 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     );
   }
 );
+
+/** Model name as the viewer keys it: the file name without .ifc. */
+function modelName(fileName: string): string {
+  return fileName.replace(/\.ifc$/i, '');
+}
 
 export default ThreeDViewer;
