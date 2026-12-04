@@ -16,6 +16,7 @@ import ThreeDViewer, { type ThreeDViewerHandle } from '../features/viewer/ThreeD
 import VoidGrid from '../features/voids/VoidGrid';
 import { createLocalRepository } from '../data/sqlEngine';
 import { ApiRepository } from '../data/ApiRepository';
+import { FormaApi, takeSignInResult } from '../data/FormaApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
 import { saveConfig, getMostRecent } from '../features/config/configStore';
@@ -165,6 +166,27 @@ export default function Viewer() {
   }, []);
 
   // -------------------------------------------------------------------------
+  // Forma: models from Autodesk Docs, through the API (API mode only).
+  const formaApi = useMemo(() => (API_URL ? new FormaApi(API_URL) : null), []);
+  const [formaOpenOnMount, setFormaOpenOnMount] = useState(false);
+
+  // Coming back from Autodesk sign-in (a full-page redirect): reconnect to the API, select the
+  // project again and reopen the Forma picker. A failed sign-in shows why on the start screen.
+  useEffect(() => {
+    if (!API_URL) return;
+    const { resume, failed } = takeSignInResult();
+    if (failed) {
+      setDbError('Autodesk sign-in did not complete. Connect to the API and try "From Forma…" again.');
+      return;
+    }
+    if (resume) {
+      setFormaOpenOnMount(true);
+      void handleApiConnect(API_URL, resume.project);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // -------------------------------------------------------------------------
   // M6: Check for a saved config on mount
   // -------------------------------------------------------------------------
   useEffect(() => {
@@ -258,7 +280,7 @@ export default function Viewer() {
   // -------------------------------------------------------------------------
   // Connect to the Void Manager web API instead of a .db
   // -------------------------------------------------------------------------
-  async function handleApiConnect(url: string) {
+  async function handleApiConnect(url: string, project: string | null = null) {
     setPhase({ tag: 'loading' });
     setCanWriteBack(false);
     dbBytesRef.current = null;
@@ -266,9 +288,10 @@ export default function Viewer() {
       const repo = new ApiRepository(url);
       const projs = await repo.listProjects();
       setProjects(projs);
-      setSelectedProject(null);
+      const selected = project !== null && projs.some((p) => p.name === project) ? project : null;
+      setSelectedProject(selected);
       setPhase({ tag: 'ready', repo, canWriteBack: false });
-      await loadVoids(repo, null, false);
+      await loadVoids(repo, selected, false);
     } catch (e) {
       console.error('[Viewer] API connect failed', e);
       setDbError(`Failed to read from the API: ${e instanceof Error ? e.message : String(e)}`);
@@ -492,7 +515,15 @@ export default function Viewer() {
 
       {/* 3D viewer — M2 Stage B2 (dominant pane, takes remaining height) */}
       <div className={styles.threeDPane}>
-        <ThreeDViewer ref={viewerRef} voids={effectiveVoids} />
+        <ThreeDViewer
+          ref={viewerRef}
+          voids={effectiveVoids}
+          forma={
+            formaApi && phase.repo instanceof ApiRepository
+              ? { api: formaApi, project: selectedProject, openOnMount: formaOpenOnMount }
+              : undefined
+          }
+        />
       </div>
 
       {/* Draggable divider — resize the 3D/grid split */}
