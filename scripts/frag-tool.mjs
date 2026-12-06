@@ -4,10 +4,16 @@
  * Usage:
  *   node scripts/frag-tool.mjs convert <input.ifc> <output.frag> [--default-classes]
  *   node scripts/frag-tool.mjs inspect <model.frag> [<model.ifc>]
+ *   node scripts/frag-tool.mjs align <first.frag> <other.frag>...
  *
  * `inspect` opens the file with the installed @thatopen/fragments version and prints the
  * element count per IFC class (items with geometry), the model coordinates, and, when the
  * source IFC is given, which product classes of the IFC have no geometry in the .frag.
+ *
+ * `align` checks that models exported separately (structural, MEP) overlay: it applies the
+ * shift the viewer applies when loading them together (FragmentsModels autoCoordinate moves
+ * each later model by first.getCoordinates() - own.getCoordinates()) and prints the extents
+ * of the element positions, in metres, with and without that shift.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -65,8 +71,33 @@ if (command === 'convert' && args.length >= 2) {
     console.log(missing.length ? `IFC element classes not fully in the .frag:\n${missing.join('\n')}` : 'every IFC element class is fully in the .frag');
   }
   model.dispose();
+} else if (command === 'align' && args.length >= 2) {
+  const models = args.map((p, i) => new FRAGS.SingleThreadedFragmentsModel(`align-${i}`, new Uint8Array(readFileSync(p))));
+  const base = models[0].getCoordinates();
+  const extent = (model, shift) => {
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (const p of Object.values(model.getPositions(model.getItemsWithGeometry()))) {
+      [p.x, p.y, p.z].forEach((v, i) => {
+        min[i] = Math.min(min[i], v + shift[i]);
+        max[i] = Math.max(max[i], v + shift[i]);
+      });
+    }
+    const f = (v) => v.map((n) => n.toFixed(2)).join(', ');
+    return `min (${f(min)}), max (${f(max)})`;
+  };
+  console.log(`opened with fragments ${fragsVersion}; extents in metres, Y up`);
+  models.forEach((model, i) => {
+    const own = model.getCoordinates();
+    const shift = [0, 1, 2].map((k) => base[k] - own[k]);
+    console.log(`${args[i]}`);
+    console.log(`  shift  (${shift.map((n) => n.toFixed(3)).join(', ')})`);
+    console.log(`  aligned  ${extent(model, shift)}`);
+    if (i > 0) console.log(`  as is    ${extent(model, [0, 0, 0])}`);
+    model.dispose();
+  });
 } else {
-  console.error('usage: node scripts/frag-tool.mjs convert <in.ifc> <out.frag> | inspect <model.frag> [<model.ifc>]');
+  console.error('usage: node scripts/frag-tool.mjs convert <in.ifc> <out.frag> | inspect <model.frag> [<model.ifc>] | align <first.frag> <other.frag>...');
   process.exit(2);
 }
 
