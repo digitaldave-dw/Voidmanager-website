@@ -365,8 +365,13 @@ export interface VoidGridProps {
   loading: boolean;
   includeClosed: boolean;
   onIncludeClosedChange: (v: boolean) => void;
-  /** Called whenever a void's status is changed in-grid (inline or bulk). */
-  onStatusChange?: (id: number, status: ApprovalStatus) => void;
+  /** Called whenever a void's status is changed in-grid (inline or bulk), with the status it had. */
+  onStatusChange?: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
+  /**
+   * True when the parent saves each change (API source): the grid then does not count
+   * unsaved changes or warn before leaving the page.
+   */
+  savesStatus?: boolean;
   /**
    * Whether statuses may be edited. False for read-only sources: the Status cell
    * and "Set status…" are disabled and `readOnlyReason` explains why.
@@ -390,6 +395,7 @@ export default function VoidGrid({
   onStatusChange,
   canEditStatus = true,
   readOnlyReason = DEFAULT_READ_ONLY_REASON,
+  savesStatus = false,
 }: VoidGridProps) {
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
   const columnDefs = useMemo(() => buildColumnDefs(canEditStatus), [canEditStatus]);
@@ -489,11 +495,11 @@ export default function VoidGrid({
   // M14: mark a void dirty when its status is edited inline; propagate to parent.
   const onCellValueChanged = useCallback((e: CellValueChangedEvent<VoidRow>) => {
     const id = e.data?.id;
-    if (id != null) {
-      setDirtyIds((prev) => mergeDirty(prev, [id]));
-      onStatusChange?.(id, e.newValue as ApprovalStatus);
+    if (id != null && e.newValue !== e.oldValue) {
+      if (!savesStatus) setDirtyIds((prev) => mergeDirty(prev, [id]));
+      onStatusChange?.(id, e.newValue as ApprovalStatus, e.oldValue as ApprovalStatus);
     }
-  }, [onStatusChange]);
+  }, [onStatusChange, savesStatus]);
 
   // M14: bulk-apply a status to every selected row (in-memory only).
   const handleBulkStatus = useCallback((status: ApprovalStatus) => {
@@ -506,8 +512,8 @@ export default function VoidGrid({
         ids.push(node.data.id);
       }
     }
-    if (ids.length > 0) setDirtyIds((prev) => mergeDirty(prev, ids));
-  }, [canEditStatus]);
+    if (ids.length > 0 && !savesStatus) setDirtyIds((prev) => mergeDirty(prev, ids));
+  }, [canEditStatus, savesStatus]);
 
   const handleColumnToggle = useCallback(
     (colId: string, visible: boolean) => {

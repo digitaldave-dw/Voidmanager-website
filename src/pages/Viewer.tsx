@@ -15,7 +15,7 @@ import DbLoader from '../features/viewer/DbLoader';
 import ThreeDViewer, { type ThreeDViewerHandle } from '../features/viewer/ThreeDViewer';
 import VoidGrid from '../features/voids/VoidGrid';
 import { createLocalRepository } from '../data/sqlEngine';
-import { ApiRepository } from '../data/ApiRepository';
+import { ApiError, ApiRepository } from '../data/ApiRepository';
 import { FormaApi, takeSignInResult } from '../data/FormaApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
@@ -26,6 +26,25 @@ import styles from './Viewer.module.css';
 /** Why status editing is off when the data source is read-only. */
 const READ_ONLY_REASON =
   'Read-only: status changes cannot be saved from this source, so editing is off.';
+
+/** A status edit waiting to be saved, with the status to go back to if it is refused. */
+interface PendingStatus {
+  id: number;
+  previous: ApprovalStatus;
+}
+
+interface StatusNotice {
+  kind: 'info' | 'ok' | 'warning' | 'error';
+  text: string;
+}
+
+function describeVoids(changes: PendingStatus[]): string {
+  return changes.length === 1 ? `void ${changes[0].id}` : `${changes.length} voids`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 // ---------------------------------------------------------------------------
 // Viewer state machine
@@ -93,9 +112,75 @@ export default function Viewer() {
   // Reset overrides whenever the base void dataset changes (project switch / reload).
   useEffect(() => { setDirtyStatuses(new Map()); }, [voids]);
 
-  const handleStatusChange = useCallback((id: number, status: ApprovalStatus) => {
-    setDirtyStatuses((prev) => new Map(prev).set(id, status));
+  // API source: each status edit is saved through the API; the outcome is shown here.
+  const [statusNotice, setStatusNotice] = useState<StatusNotice | null>(null);
+  // Rejections wait for a reason (the API requires one) before they are saved.
+  const [pendingRejects, setPendingRejects] = useState<PendingStatus[]>([]);
+  const [rejectReason, setRejectReason] = useState('');
+  const savesStatus = phase.tag === 'ready' && phase.repo.savesStatus;
+
+  const setVoidStatus = useCallback((id: number, status: ApprovalStatus) => {
+    // A new object per changed row, so the grid (getRowId) and the 3D view re-render it.
+    setVoids((prev) => prev.map((v) => (v.id === id ? { ...v, status } : v)));
   }, []);
+
+  const saveStatus = useCallback(
+    async (repo: VoidRepository, changes: PendingStatus[], status: ApprovalStatus, reason?: string) => {
+      setStatusNotice({ kind: 'info', text: `Saving ${describeVoids(changes)}…` });
+      const warnings: string[] = [];
+      const errors: string[] = [];
+      for (const change of changes) {
+        try {
+          const result = await repo.updateVoidStatus(change.id, status, { expectedStatus: change.previous, reason });
+          setVoidStatus(change.id, result.status);
+          if (result.warning) warnings.push(`Void ${change.id}: ${result.warning}`);
+        } catch (e) {
+          setVoidStatus(change.id, change.previous);
+          errors.push(`Void ${change.id}: ${e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      const saved = changes.length - errors.length;
+      if (errors.length > 0) {
+        const done = saved > 0 ? `${saved} saved as ${status}. ` : '';
+        setStatusNotice({ kind: 'error', text: `${done}Not saved: ${errors.join(' ')}` });
+      } else if (warnings.length > 0) {
+        setStatusNotice({ kind: 'warning', text: `Saved as ${status}, with a warning. ${warnings.join(' ')}` });
+      } else {
+        setStatusNotice({ kind: 'ok', text: `${capitalize(describeVoids(changes))} saved as ${status}.` });
+      }
+    },
+    [setVoidStatus],
+  );
+
+  const handleStatusChange = useCallback(
+    (id: number, status: ApprovalStatus, previous: ApprovalStatus) => {
+      if (phase.tag !== 'ready' || !phase.repo.savesStatus) {
+        setDirtyStatuses((prev) => new Map(prev).set(id, status));
+        return;
+      }
+      if (status === 'rejected') {
+        setPendingRejects((prev) => [...prev.filter((p) => p.id !== id), { id, previous }]);
+        return;
+      }
+      void saveStatus(phase.repo, [{ id, previous }], status);
+    },
+    [phase, saveStatus],
+  );
+
+  const confirmReject = useCallback(() => {
+    if (phase.tag !== 'ready' || pendingRejects.length === 0 || rejectReason.trim() === '') return;
+    const changes = pendingRejects;
+    setPendingRejects([]);
+    setRejectReason('');
+    void saveStatus(phase.repo, changes, 'rejected', rejectReason.trim());
+  }, [phase, pendingRejects, rejectReason, saveStatus]);
+
+  const cancelReject = useCallback(() => {
+    for (const change of pendingRejects) setVoidStatus(change.id, change.previous);
+    setPendingRejects([]);
+    setRejectReason('');
+    setStatusNotice(null);
+  }, [pendingRejects, setVoidStatus]);
 
   // Apply dirty overrides on top of the DB voids before handing to the 3D viewer.
   const effectiveVoids = useMemo(
@@ -484,14 +569,17 @@ export default function Viewer() {
           </label>
         )}
         <span
-          className={canWriteBack ? styles.badgeWritable : styles.badgeReadonly}
+          className={canWriteBack || savesStatus ? styles.badgeWritable : styles.badgeReadonly}
+          data-testid="source-badge"
           title={
-            canWriteBack
-              ? 'Status edits are allowed but kept in this tab only: saving them is not built yet'
-              : READ_ONLY_REASON
+            savesStatus
+              ? 'Status changes are saved through the Void Manager API, following Core\'s rules'
+              : canWriteBack
+                ? 'Status edits are allowed but kept in this tab only: saving them is not built yet'
+                : READ_ONLY_REASON
           }
         >
-          {canWriteBack ? 'Writable' : 'Read-only'}
+          {savesStatus ? 'Saves status' : canWriteBack ? 'Writable' : 'Read-only'}
         </span>
 
         {/* M6: Save configuration button */}
@@ -538,6 +626,46 @@ export default function Viewer() {
 
       {/* Void grid (resizable height) */}
       <div className={styles.gridPane} style={{ height: gridHeight, flex: '0 0 auto' }}>
+        {pendingRejects.length > 0 && (
+          <form
+            className={styles.rejectBar}
+            data-testid="reject-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmReject();
+            }}
+          >
+            <label htmlFor="reject-reason">Why reject {describeVoids(pendingRejects)}?</label>
+            <input
+              id="reject-reason"
+              data-testid="reject-reason"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Reason, shown in the history"
+              maxLength={255}
+              autoFocus
+            />
+            <button type="submit" data-testid="reject-confirm" disabled={rejectReason.trim() === ''}>
+              Reject
+            </button>
+            <button type="button" data-testid="reject-cancel" onClick={cancelReject}>
+              Cancel
+            </button>
+          </form>
+        )}
+        {statusNotice && (
+          <div
+            className={`${styles.statusNotice} ${styles[`statusNotice_${statusNotice.kind}`]}`}
+            data-testid="status-notice"
+            data-kind={statusNotice.kind}
+            role={statusNotice.kind === 'error' ? 'alert' : 'status'}
+          >
+            <span>{statusNotice.text}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setStatusNotice(null)}>
+              ×
+            </button>
+          </div>
+        )}
         {voidsError ? (
           <div className={styles.errorBanner}>{voidsError}</div>
         ) : !voidsLoading && projects.length === 0 ? (
@@ -559,15 +687,18 @@ export default function Viewer() {
             </p>
           </div>
         ) : (
-          <VoidGrid
-            rows={voids}
-            loading={voidsLoading}
-            includeClosed={includeClosed}
-            onIncludeClosedChange={(v) => void handleIncludeClosedChange(v)}
-            onStatusChange={handleStatusChange}
-            canEditStatus={canWriteBack}
-            readOnlyReason={READ_ONLY_REASON}
-          />
+          <div className={styles.gridFill}>
+            <VoidGrid
+              rows={voids}
+              loading={voidsLoading}
+              includeClosed={includeClosed}
+              onIncludeClosedChange={(v) => void handleIncludeClosedChange(v)}
+              onStatusChange={handleStatusChange}
+              canEditStatus={canWriteBack || savesStatus}
+              savesStatus={savesStatus}
+              readOnlyReason={READ_ONLY_REASON}
+            />
+          </div>
         )}
       </div>
     </div>

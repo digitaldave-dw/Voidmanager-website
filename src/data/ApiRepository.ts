@@ -4,16 +4,25 @@
  * Calls:
  *   GET /api/projects                                   → ProjectSummary[] (+ company, counts)
  *   GET /api/projects/{id}/voids?includeClosed=<bool>   → VoidItem[]
+ *   PATCH /api/voids/{id}/status                        → VoidDetail (void + Core's warning)
  *
  * The API returns voids per project ID; the UI filters by project name, so names are mapped
  * to IDs from the last listProjects() call. Without a project, voids of all projects are fetched.
  * Sizes and coordinates arrive in Revit internal mm, the same units LocalDbRepository returns.
  *
- * READ-ONLY: updateVoidStatus is a seam, as in LocalDbRepository.
+ * Status changes are saved by the API, which checks Core's rules and the user's project role.
+ * Requests carry the sign-in cookie (credentials: 'include'); the API allows this origin with credentials.
  */
 
 import { isApprovalStatus, type ApprovalStatus } from './schema';
-import type { ListVoidsOptions, ProjectSummary, VoidRepository, VoidRow } from './VoidRepository';
+import type {
+  ListVoidsOptions,
+  ProjectSummary,
+  StatusChangeInput,
+  StatusChangeResult,
+  VoidRepository,
+  VoidRow,
+} from './VoidRepository';
 
 interface ApiPoint {
   x: number;
@@ -43,7 +52,25 @@ interface ApiVoid {
   isClosed: boolean;
 }
 
+/** A refused API call. `detail` is the server's explanation, fit to show to the user. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly path: string,
+    readonly detail: string,
+  ) {
+    super(`API ${status} on ${path}: ${detail}`);
+    this.name = 'ApiError';
+  }
+}
+
+interface ApiVoidDetail {
+  void: ApiVoid;
+  warning: string | null;
+}
+
 export class ApiRepository implements VoidRepository {
+  readonly savesStatus = true;
   private projectIds = new Map<string, number>();
   private readonly baseUrl: string;
 
@@ -79,22 +106,35 @@ export class ApiRepository implements VoidRepository {
     return perProject.flat().map(toVoidRow);
   }
 
-  async updateVoidStatus(_voidId: number, _status: ApprovalStatus): Promise<void> {
-    throw new Error('[ApiRepository] updateVoidStatus is not implemented: the API is read-only for now.');
+  async updateVoidStatus(voidId: number, status: ApprovalStatus, input: StatusChangeInput = {}): Promise<StatusChangeResult> {
+    const detail = await this.send<ApiVoidDetail>(`/api/voids/${voidId}/status`, {
+      method: 'PATCH',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status,
+        expectedStatus: input.expectedStatus ?? null,
+        reason: input.reason ?? null,
+      }),
+    });
+    return { status: toVoidRow(detail.void).status, warning: detail.warning ?? null };
   }
 
-  private async get<T>(path: string): Promise<T> {
+  private get<T>(path: string): Promise<T> {
+    return this.send<T>(path, { headers: { Accept: 'application/json' } });
+  }
+
+  private async send<T>(path: string, init: RequestInit): Promise<T> {
     const url = this.baseUrl + path;
     let response: Response;
     try {
-      response = await this.fetchFn(url, { headers: { Accept: 'application/json' } });
+      response = await this.fetchFn(url, { ...init, credentials: 'include' });
     } catch (e) {
       throw new Error(`Cannot reach the Void Manager API at ${this.baseUrl} (${String(e)}).`);
     }
     if (!response.ok) {
       // ProblemDetails: { title, detail, code }
       const problem = (await response.json().catch(() => null)) as { detail?: string; title?: string } | null;
-      throw new Error(`API ${response.status} on ${path}: ${problem?.detail ?? problem?.title ?? response.statusText}`);
+      throw new ApiError(response.status, path, problem?.detail ?? problem?.title ?? response.statusText);
     }
     return (await response.json()) as T;
   }

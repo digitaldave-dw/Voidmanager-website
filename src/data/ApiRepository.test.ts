@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ApiRepository } from './ApiRepository';
+import { ApiError, ApiRepository } from './ApiRepository';
 
 const projects = [
   { id: 7, name: 'Alpha', company: 'Acme', voidCountByStatus: {} },
@@ -101,5 +101,41 @@ describe('ApiRepository', () => {
     const missing = new ApiRepository('http://api.test', fakeFetch({ '/api/projects': projects }));
     await expect(missing.listVoids({ projectName: 'Beta' })).rejects.toThrow(/API 404.*No route/);
     await expect(missing.listVoids({ projectName: 'Gamma' })).rejects.toThrow(/Unknown project "Gamma"/);
+  });
+
+  it('saves a status with PATCH, sending the expected status, reason and the sign-in cookie', async () => {
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({ projectId: 7, void: apiVoid(11, { status: 'rejected' }), history: [], statusOptions: [], warning: 'Careful' }), {
+        status: 200,
+      }),
+    );
+    const repo = new ApiRepository('http://api.test', fetchFn);
+
+    const result = await repo.updateVoidStatus(11, 'rejected', { expectedStatus: 'open for review', reason: 'Too close to the edge' });
+
+    expect(result).toEqual({ status: 'rejected', warning: 'Careful' });
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toBe('http://api.test/api/voids/11/status');
+    expect(init?.method).toBe('PATCH');
+    expect(init?.credentials).toBe('include');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      status: 'rejected',
+      expectedStatus: 'open for review',
+      reason: 'Too close to the edge',
+    });
+    expect(repo.savesStatus).toBe(true);
+  });
+
+  it('gives the server explanation when a status change is refused', async () => {
+    const repo = new ApiRepository(
+      'http://api.test',
+      vi.fn(async () => new Response(JSON.stringify({ title: 'Forbidden', detail: 'Only a contractor can reject.' }), { status: 403 })),
+    );
+
+    const error = await repo.updateVoidStatus(11, 'rejected').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(403);
+    expect((error as ApiError).detail).toBe('Only a contractor can reject.');
   });
 });

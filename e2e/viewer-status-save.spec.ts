@@ -1,0 +1,98 @@
+/*
+ * Status changes saved through the Void Manager API (plan step 6).
+ * Needs a running API in Sample mode; skipped unless E2E_API=1, e.g.:
+ *   API:    dotnet run --project src/VoidManager.Api --urls http://localhost:5081   (Cors__AllowedOrigins__0=http://localhost:5174)
+ *   Viewer: VITE_API_URL=http://localhost:5081 npx vite --port 5174
+ *   Test:   E2E_API=1 E2E_BASE_URL=http://localhost:5174/Voidmanager-website/ npx playwright test viewer-status-save
+ * The sample API keeps changes in memory, so each run starts from what the last one left.
+ */
+import { test, expect, type Page } from '@playwright/test';
+
+test.skip(process.env.E2E_API !== '1', 'needs the local API (E2E_API=1)');
+// The tests share one in-memory API, so they run one after another, each on its own row.
+test.describe.configure({ mode: 'serial' });
+
+const PROJECT = 'Sample project – office building';
+
+async function openProject(page: Page) {
+  await page.goto('/#/viewer');
+  await page.getByTestId('api-connect').click();
+  await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId('project-select').selectOption({ label: PROJECT });
+  await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('source-badge')).toHaveText('Saves status');
+}
+
+/** Selects the row at `index` and returns its row index, void id and status. */
+async function selectRow(page: Page, index: number) {
+  const row = page.locator(`.ag-center-cols-container .ag-row[row-index="${index}"]`);
+  await row.locator('.ag-checkbox-input').first().click();
+  const rowIndex = String(index);
+  const id = await row.getAttribute('row-id');
+  const status = (await row.locator('[col-id="status"]').textContent())?.trim() ?? '';
+  return { rowIndex, id, status };
+}
+
+function statusCell(page: Page, rowIndex: string | null) {
+  return page.locator(`.ag-center-cols-container .ag-row[row-index="${rowIndex}"] [col-id="status"]`);
+}
+
+test('a status change is saved through the API and survives a reload', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await openProject(page);
+
+  const { rowIndex, status } = await selectRow(page, 0);
+  const target = status === 'approved' ? 'concept' : 'approved';
+  await page.getByTestId('bulk-status-select').selectOption(target);
+
+  await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', /ok|warning/);
+  await expect(statusCell(page, rowIndex)).toHaveText(target);
+  await expect(page.getByTestId('dirty-status')).toHaveCount(0);
+
+  // A fresh page reads the saved status back from the API.
+  await openProject(page);
+  await expect(statusCell(page, rowIndex)).toHaveText(target);
+  expect(errors).toHaveLength(0);
+});
+
+test('rejecting asks for a reason; cancelling puts the old status back', async ({ page }) => {
+  await openProject(page);
+  const selected = await selectRow(page, 1);
+  const { rowIndex } = selected;
+  let { status } = selected;
+  if (status === 'rejected') {
+    await page.getByTestId('bulk-status-select').selectOption('concept');
+    await expect(statusCell(page, rowIndex)).toHaveText('concept');
+    status = 'concept';
+  }
+
+  await page.getByTestId('bulk-status-select').selectOption('rejected');
+  await expect(page.getByTestId('reject-form')).toBeVisible();
+  await expect(page.getByTestId('reject-confirm')).toBeDisabled();
+  await page.getByTestId('reject-cancel').click();
+  await expect(page.getByTestId('reject-form')).toHaveCount(0);
+  await expect(statusCell(page, rowIndex)).toHaveText(status);
+
+  await page.getByTestId('bulk-status-select').selectOption('rejected');
+  await page.getByTestId('reject-reason').fill('Clashes with the main beam');
+  await page.getByTestId('reject-confirm').click();
+  await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', /ok|warning/);
+  await expect(statusCell(page, rowIndex)).toHaveText('rejected');
+});
+
+test('a refused change is rolled back and the server explains why', async ({ page }) => {
+  await openProject(page);
+  const { rowIndex, id, status } = await selectRow(page, 2);
+  // Someone else changes the void after this page loaded it.
+  const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:5081';
+  const other = status === 'executed' ? 'concept' : 'executed';
+  const res = await page.request.patch(`${apiUrl}/api/voids/${id}/status`, { data: { status: other } });
+  expect(res.ok()).toBe(true);
+
+  const target = status === 'approved' ? 'concept' : 'approved';
+  await page.getByTestId('bulk-status-select').selectOption(target);
+  await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', 'error');
+  await expect(page.getByTestId('status-notice')).toContainText(`Void ${id}`);
+  await expect(statusCell(page, rowIndex)).toHaveText(status);
+});

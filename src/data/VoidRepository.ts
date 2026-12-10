@@ -5,7 +5,7 @@
  * over a sql.js Database; a future CloudRepository can swap in behind the same
  * contract without touching any UI.
  *
- * READ-ONLY v1: no write/update/delete methods.
+ * Reads, plus one write: the approval status, which only ApiRepository saves (savesStatus = true).
  */
 
 import type { ApprovalStatus } from './schema';
@@ -88,6 +88,21 @@ export interface ListVoidsOptions {
   includeClosed?: boolean;
 }
 
+/** Extra input for a status change. */
+export interface StatusChangeInput {
+  /** The status the user saw; the server refuses the change when the void has another one now. */
+  expectedStatus?: ApprovalStatus;
+  /** Why; required by the API when rejecting. */
+  reason?: string;
+}
+
+/** What the server made of a status change. */
+export interface StatusChangeResult {
+  status: ApprovalStatus;
+  /** Core's warning when the change leaves the normal review flow, else null. */
+  warning: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Interface
 // ---------------------------------------------------------------------------
@@ -110,14 +125,16 @@ export interface VoidRepository {
    */
   listVoids(opts?: ListVoidsOptions): Promise<VoidRow[]>;
 
+  /** True when updateVoidStatus saves for real; false for sources whose edits stay in this tab. */
+  readonly savesStatus: boolean;
+
   /**
-   * Persist a new approval status for a void.
+   * Save a new approval status for a void.
    *
-   * SEAM ONLY — write-back is deferred. The `.db` is a dictionary-encoded,
-   * mutation-versioned object store, so a faithful write is NOT a simple UPDATE
-   * (see docs/SCHEMA_FINDINGS.md). The UI edits status in-memory only this round;
-   * it does NOT call this method. A future LocalDbRepository (or CloudRepository)
-   * implements the real mutation-versioned write behind this same signature.
+   * ApiRepository saves it through the web API, which checks Core's rules and writes a Mutation.
+   * LocalDbRepository throws: the `.db` is a mutation-versioned object store, so a faithful write
+   * is not a simple UPDATE (see docs/SCHEMA_FINDINGS.md); its edits stay in memory.
+   * Throws with the server's explanation when the change is refused.
    */
-  updateVoidStatus(voidId: number, status: ApprovalStatus): Promise<void>;
+  updateVoidStatus(voidId: number, status: ApprovalStatus, input?: StatusChangeInput): Promise<StatusChangeResult>;
 }
