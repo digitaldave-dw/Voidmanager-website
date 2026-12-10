@@ -20,7 +20,8 @@ import { FormaApi, takeSignInResult } from '../data/FormaApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
 import { saveConfig, getMostRecent } from '../features/config/configStore';
-import { clear as clearSelection } from '../store/selectionStore';
+import { clear as clearSelection, useSelection } from '../store/selectionStore';
+import CommentThread from '../features/comments/CommentThread';
 import styles from './Viewer.module.css';
 
 /** Why status editing is off when the data source is read-only. */
@@ -118,6 +119,18 @@ export default function Viewer() {
   const [pendingRejects, setPendingRejects] = useState<PendingStatus[]>([]);
   const [rejectReason, setRejectReason] = useState('');
   const savesStatus = phase.tag === 'ready' && phase.repo.savesStatus;
+
+  // Comments of the one selected void, for sources that have them (the API).
+  const selection = useSelection();
+  const selectedVoidIds = selection.refs.flatMap((r) => (r.kind === 'void' ? [r.voidId] : []));
+  const commentPanel =
+    phase.tag !== 'ready' || !phase.repo.hasComments ? undefined : selectedVoidIds.length === 1 ? (
+      <CommentThread repo={phase.repo} voidId={selectedVoidIds[0]} />
+    ) : (
+      <p className={styles.commentHint} data-testid="comment-hint">
+        {selectedVoidIds.length === 0 ? 'Select a void to see its comments.' : 'Select one void to see its comments.'}
+      </p>
+    );
 
   const setVoidStatus = useCallback((id: number, status: ApprovalStatus) => {
     // A new object per changed row, so the grid (getRowId) and the 3D view re-render it.
@@ -606,6 +619,7 @@ export default function Viewer() {
         <ThreeDViewer
           ref={viewerRef}
           voids={effectiveVoids}
+          comments={commentPanel}
           forma={
             formaApi && phase.repo instanceof ApiRepository
               ? { api: formaApi, project: selectedProject, openOnMount: formaOpenOnMount }

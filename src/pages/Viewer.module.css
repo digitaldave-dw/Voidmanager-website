@@ -460,3 +460,10 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+
+.commentHint {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  margin: 0;
+  padding: 0.75rem 0.5rem;
+}

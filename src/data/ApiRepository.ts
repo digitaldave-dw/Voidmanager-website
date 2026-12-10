@@ -20,6 +20,8 @@ import type {
   ProjectSummary,
   StatusChangeInput,
   StatusChangeResult,
+  CommentThread,
+  VoidComment,
   VoidRepository,
   VoidRow,
 } from './VoidRepository';
@@ -117,6 +119,20 @@ export class ApiRepository implements VoidRepository {
       }),
     });
     return { status: toVoidRow(detail.void).status, warning: detail.warning ?? null };
+  }
+
+  readonly hasComments = true;
+
+  getComments(voidId: number): Promise<CommentThread> {
+    return this.get<CommentThread>(`/api/voids/${voidId}/comments`);
+  }
+
+  addComment(voidId: number, body: string): Promise<VoidComment> {
+    return this.send<VoidComment>(`/api/voids/${voidId}/comments`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body }),
+    });
   }
 
   private get<T>(path: string): Promise<T> {

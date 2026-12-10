@@ -103,6 +103,30 @@ export interface StatusChangeResult {
   warning: string | null;
 }
 
+/** One comment under a void. */
+export interface VoidComment {
+  id: number;
+  /** The void it was written on: in a merged void's thread, possibly a void merged into it. */
+  voidId: number;
+  /** Email address of the author. */
+  author: string;
+  /** The author's name when they have signed in on the web; null for Revit-only users. */
+  authorName: string | null;
+  body: string;
+  source: 'web' | 'revit';
+  /** ISO 8601, UTC. */
+  createdAt: string;
+}
+
+/** The thread of a void, oldest comment first. */
+export interface CommentThread {
+  voidId: number;
+  canComment: boolean;
+  /** Why the caller can't comment; null when they can. */
+  cannotComment: string | null;
+  comments: VoidComment[];
+}
+
 // ---------------------------------------------------------------------------
 // Interface
 // ---------------------------------------------------------------------------
@@ -137,4 +161,13 @@ export interface VoidRepository {
    * Throws with the server's explanation when the change is refused.
    */
   updateVoidStatus(voidId: number, status: ApprovalStatus, input?: StatusChangeInput): Promise<StatusChangeResult>;
+
+  /** True when the source has comment threads (the API); a local .db has none. */
+  readonly hasComments: boolean;
+
+  /** The comment thread of a void. Throws for sources without comments. */
+  getComments(voidId: number): Promise<CommentThread>;
+
+  /** Adds a comment as the signed-in user; throws with the server's explanation when refused. */
+  addComment(voidId: number, body: string): Promise<VoidComment>;
 }

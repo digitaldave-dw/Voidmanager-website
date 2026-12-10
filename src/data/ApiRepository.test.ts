@@ -138,4 +138,23 @@ describe('ApiRepository', () => {
     expect((error as ApiError).status).toBe(403);
     expect((error as ApiError).detail).toBe('Only a contractor can reject.');
   });
+
+  it('reads a comment thread and posts a comment with the sign-in cookie', async () => {
+    const thread = { voidId: 11, canComment: true, cannotComment: null, comments: [] };
+    const added = { id: 5, voidId: 11, author: 'a@example.com', authorName: 'A', body: 'Hi', source: 'web', createdAt: '2026-12-10T09:00:00Z' };
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Response(JSON.stringify(init?.method === 'POST' ? added : thread), { status: init?.method === 'POST' ? 201 : 200 }),
+    );
+    const repo = new ApiRepository('http://api.test', fetchFn);
+
+    expect(repo.hasComments).toBe(true);
+    expect(await repo.getComments(11)).toEqual(thread);
+    expect(await repo.addComment(11, 'Hi')).toEqual(added);
+
+    const [url, init] = fetchFn.mock.calls[1];
+    expect(String(url)).toBe('http://api.test/api/voids/11/comments');
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('include');
+    expect(JSON.parse(String(init?.body))).toEqual({ body: 'Hi' });
+  });
 });

@@ -12,7 +12,7 @@
  *   config save/restore: exportModels(), loadFragments(), hasModels().
  */
 
-import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react';
+import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle, type ReactNode } from 'react';
 import { createWorldController, type WorldController, type LoadedModel } from './world';
 import type { VoidRow } from '../../data/VoidRepository';
 import { useSelection, setSelection, toggle, clear } from '../../store/selectionStore';
@@ -74,6 +74,11 @@ export interface ThreeDViewerProps {
     /** Open the picker at once (coming back from Autodesk sign-in). */
     openOnMount?: boolean;
   };
+  /**
+   * Comments of the selected void, shown in the side panel under Properties. Omitted for
+   * sources without comments (a local .db).
+   */
+  comments?: ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -81,7 +86,7 @@ export interface ThreeDViewerProps {
 // ---------------------------------------------------------------------------
 
 const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
-  function ThreeDViewer({ voids = [], forma }, ref) {
+  function ThreeDViewer({ voids = [], forma, comments }, ref) {
     // Unified selection store (any source: grid / viewer / browser).
     const selection = useSelection();
 
@@ -640,6 +645,16 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
               elementLabel={elementProperties?.Name}
             />
           </div>
+          {comments !== undefined && (
+            <>
+              <div className={styles.panelHeader}>
+                <span>Comments</span>
+              </div>
+              <div className={styles.commentSection} data-testid="comment-drawer">
+                {comments}
+              </div>
+            </>
+          )}
         </aside>
         {!panelOpen && (
           <button

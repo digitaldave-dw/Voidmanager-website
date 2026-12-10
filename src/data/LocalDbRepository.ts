@@ -34,7 +34,15 @@
 import type { Database, QueryExecResult } from 'sql.js';
 import { DICT, TABLE, DB_BOOLEAN, isApprovalStatus } from './schema';
 import type { ApprovalStatus } from './schema';
-import type { VoidRepository, VoidRow, ProjectSummary, ListVoidsOptions, StatusChangeResult } from './VoidRepository';
+import type {
+  VoidRepository,
+  VoidRow,
+  ProjectSummary,
+  ListVoidsOptions,
+  StatusChangeResult,
+  CommentThread,
+  VoidComment,
+} from './VoidRepository';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -171,6 +179,17 @@ export class LocalDbRepository implements VoidRepository {
   // updateVoidStatus — SEAM ONLY (write-back deferred; see VoidRepository docs)
   // -------------------------------------------------------------------------
   readonly savesStatus = false;
+
+  // Comments live in the web database only (web.VoidComment); a .db file has none.
+  readonly hasComments = false;
+
+  async getComments(_voidId: number): Promise<CommentThread> {
+    throw new Error('[LocalDbRepository] A .db file has no comments; connect to the API to see them.');
+  }
+
+  async addComment(_voidId: number, _body: string): Promise<VoidComment> {
+    throw new Error('[LocalDbRepository] A .db file has no comments; connect to the API to comment.');
+  }
 
   async updateVoidStatus(_voidId: number, _status: ApprovalStatus): Promise<StatusChangeResult> {
     throw new Error(
