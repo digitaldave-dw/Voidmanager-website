@@ -5,6 +5,8 @@ import Home from './pages/Home';
 // Code-split: the viewer pulls in the heavy 3D/IFC/grid/sql.js libs (~1.4 MB).
 // Lazy-load it so the Home route stays light and loads fast.
 const Viewer = lazy(() => import('./pages/Viewer'));
+const Organization = lazy(() => import('./pages/Organization'));
+const Invitation = lazy(() => import('./pages/Invitation'));
 
 /**
  * Selects the right <main> class: full-bleed for both the marketing Home page
@@ -13,12 +15,18 @@ const Viewer = lazy(() => import('./pages/Viewer'));
  */
 function AppMain() {
   const isViewer = !!useMatch('/viewer');
+  // Both hooks run on every render; `a || b` would skip the second one.
+  const organizationMatch = useMatch('/organization');
+  const invitationMatch = useMatch('/invitation');
+  const isOrganization = !!organizationMatch || !!invitationMatch;
   return (
-    <main className={isViewer ? 'app-main--viewer' : 'app-main--home'}>
-      <Suspense fallback={<div className="route-loading">Loading viewer…</div>}>
+    <main className={isViewer ? 'app-main--viewer' : isOrganization ? 'app-main--page' : 'app-main--home'}>
+      <Suspense fallback={<div className="route-loading">Loading…</div>}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/viewer" element={<Viewer />} />
+          <Route path="/organization" element={<Organization />} />
+          <Route path="/invitation" element={<Invitation />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

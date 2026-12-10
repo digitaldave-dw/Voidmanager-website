@@ -12,14 +12,20 @@
  *   config save/restore: exportModels(), loadFragments(), hasModels().
  */
 
-import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react';
+import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle, type ReactNode } from 'react';
 import { createWorldController, type WorldController, type LoadedModel } from './world';
 import type { VoidRow } from '../../data/VoidRepository';
 import { useSelection, setSelection, toggle, clear } from '../../store/selectionStore';
 import ModelBrowser from '../browser/ModelBrowser';
 import PropertyBrowser from '../browser/PropertyBrowser';
 import { normalizeSpatialStructure, type TreeNode } from '../browser/spatialTree';
+import FormaPicker from '../forma/FormaPicker';
+import { rememberModels, type FormaApi, type FormaModelRef } from '../../data/FormaApi';
 import styles from './ThreeDViewer.module.css';
+
+/** localStorage key remembering whether the side panel is open. */
+const PANEL_KEY = 'vm.viewer.sidePanel';
+const XRAY_KEY = 'vm.viewer.voidXray';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -29,7 +35,7 @@ type ViewerStatus =
   | { tag: 'idle' }
   | { tag: 'initializing' }
   | { tag: 'ready' }
-  | { tag: 'loading'; percent: number }
+  | { tag: 'loading'; percent: number; step?: string; label?: string }
   | { tag: 'loaded'; model: LoadedModel }
   | { tag: 'error'; message: string };
 
@@ -57,6 +63,22 @@ export interface ThreeDViewerProps {
    * rebuilt in the scene.
    */
   voids?: VoidRow[];
+  /**
+   * Models from Forma (Autodesk Docs) through the Void Manager API. Omitted when the viewer
+   * works from a local .db: then there is no API to sign in with.
+   */
+  forma?: {
+    api: FormaApi;
+    /** Void Manager project the models belong to; the last models are remembered per project. */
+    project: string | null;
+    /** Open the picker at once (coming back from Autodesk sign-in). */
+    openOnMount?: boolean;
+  };
+  /**
+   * Comments of the selected void, shown in the side panel under Properties. Omitted for
+   * sources without comments (a local .db).
+   */
+  comments?: ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -64,7 +86,7 @@ export interface ThreeDViewerProps {
 // ---------------------------------------------------------------------------
 
 const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
-  function ThreeDViewer({ voids = [] }, ref) {
+  function ThreeDViewer({ voids = [], forma, comments }, ref) {
     // Unified selection store (any source: grid / viewer / browser).
     const selection = useSelection();
 
@@ -72,19 +94,34 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     const controllerRef = useRef<WorldController | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [status, setStatus] = useState<ViewerStatus>({ tag: 'idle' });
+    const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem(PANEL_KEY) !== 'closed');
+    useEffect(() => {
+      localStorage.setItem(PANEL_KEY, panelOpen ? 'open' : 'closed');
+    }, [panelOpen]);
+
+    // X-ray: voids drawn through the model (on by default — they sit inside their hosts).
+    const [voidXray, setVoidXray] = useState(() => localStorage.getItem(XRAY_KEY) !== 'off');
     const initPromiseRef = useRef<Promise<void> | null>(null);
     const [voidMeshCount, setVoidMeshCount] = useState(0);
     // Tracks whether the WorldController is ready to accept setVoids calls.
     const [worldReady, setWorldReady] = useState(false);
-    // M13: model browser tree + drawer open state.
-    const [trees, setTrees] = useState<TreeNode[]>([]);
-    const [browserOpen, setBrowserOpen] = useState(false);
+    useEffect(() => {
+      localStorage.setItem(XRAY_KEY, voidXray ? 'on' : 'off');
+      if (worldReady) controllerRef.current?.setVoidXray(voidXray);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [voidXray, worldReady]);
 
-    // Property browser: open state + fetched attributes for the selected element.
-    const [propertyBrowserOpen, setPropertyBrowserOpen] = useState(false);
+    // M13: model browser tree.
+    const [trees, setTrees] = useState<TreeNode[]>([]);
+
+    // Property browser: fetched attributes for the selected element.
     const [elementProperties, setElementProperties] = useState<Record<string, string> | null>(null);
     const [propertiesLoading, setPropertiesLoading] = useState(false);
     const [sectionActive, setSectionActive] = useState(false);
+
+    // Forma picker, and the names of loaded models (a model loaded twice would be duplicated).
+    const [formaOpen, setFormaOpen] = useState(forma?.openOnMount === true);
+    const loadedNamesRef = useRef(new Set<string>());
 
     // -------------------------------------------------------------------------
     // Imperative handle — M6 config caching
@@ -106,6 +143,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         setStatus({ tag: 'loading', percent: 100 });
         try {
           const model = await ctrl.loadFragmentModel(id, bytes);
+          loadedNamesRef.current.add(id);
           setStatus({ tag: 'loaded', model });
         } catch (e) {
           console.error('[ThreeDViewer] loadFragments failed', e);
@@ -193,6 +231,8 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
       void (async () => {
         try {
           await ctrl.setSelection([...selection.refs]);
+          // A row picked in the grid: fly to it so it can be found in the model.
+          if (selection.source === 'grid' && selection.refs.length > 0) await ctrl.zoomToSelection();
         } catch (e) {
           console.warn('[ThreeDViewer] setSelection failed', e);
         }
@@ -276,11 +316,18 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
       );
       if (!elementRef) { setElementProperties(null); return; }
 
+      // A lookup still running when the selection changes must not overwrite the panel.
+      let stale = false;
       setPropertiesLoading(true);
       void ctrl.getElementProperties(elementRef.modelId, elementRef.localId).then((props) => {
+        if (stale) return;
         setElementProperties(props);
         setPropertiesLoading(false);
       });
+      return () => {
+        stale = true;
+        setPropertiesLoading(false);
+      };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selection, worldReady]);
 
@@ -318,32 +365,70 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     // -------------------------------------------------------------------------
     // Load IFC handler (shared by button and file input)
     // -------------------------------------------------------------------------
-    const handleFileBytes = useCallback(async (bytes: Uint8Array, name: string) => {
+    /** Load one IFC; `step` (e.g. "2/3") labels the progress when several files load in a row. Returns success. */
+    const handleFileBytes = useCallback(async (bytes: Uint8Array, name: string, step?: string): Promise<boolean> => {
       const ctrl = controllerRef.current;
-      if (!ctrl) return;
+      if (!ctrl) return false;
 
-      setStatus({ tag: 'loading', percent: 0 });
+      setStatus({ tag: 'loading', percent: 0, step });
       try {
         const model = await ctrl.loadIfc(bytes, name, ({ percent }) => {
-          setStatus({ tag: 'loading', percent });
+          setStatus({ tag: 'loading', percent, step });
         });
+        loadedNamesRef.current.add(name);
         setStatus({ tag: 'loaded', model });
+        return true;
       } catch (e) {
         console.error('[ThreeDViewer] IFC load failed', e);
-        setStatus({ tag: 'error', message: e instanceof Error ? e.message : String(e) });
+        setStatus({ tag: 'error', message: `${name}: ${e instanceof Error ? e.message : String(e)}` });
+        return false;
       }
     }, []);
+
+    // -------------------------------------------------------------------------
+    // Models from Forma: download each (latest version) and load it, one after another
+    // -------------------------------------------------------------------------
+    const loadFromForma = useCallback(async (api: FormaApi, project: string | null, models: FormaModelRef[]) => {
+      setFormaOpen(false);
+      rememberModels(project, models);
+      if (!controllerRef.current && initPromiseRef.current) await initPromiseRef.current;
+
+      const toLoad = models.filter((m) => !loadedNamesRef.current.has(modelName(m.name)));
+      if (toLoad.length === 0) {
+        setStatus({ tag: 'error', message: 'These models are already loaded. Reload the page to load newer versions.' });
+        return;
+      }
+      for (const [i, model] of toLoad.entries()) {
+        const step = toLoad.length > 1 ? `${i + 1}/${toLoad.length}` : undefined;
+        const label = `Downloading ${model.name}`;
+        setStatus({ tag: 'loading', percent: 0, step, label });
+        let file;
+        try {
+          file = await api.download(model, (percent) => setStatus({ tag: 'loading', percent, step, label }));
+        } catch (e) {
+          console.error('[ThreeDViewer] Forma download failed', e);
+          setStatus({ tag: 'error', message: `${model.name}: ${e instanceof Error ? e.message : String(e)}` });
+          return;
+        }
+        if (!(await handleFileBytes(file.bytes, modelName(model.name), step))) return;
+      }
+    }, [handleFileBytes]);
 
     // -------------------------------------------------------------------------
     // File input change handler
     // -------------------------------------------------------------------------
     async function handleFileInputChange(e: React.ChangeEvent<HTMLInputElement>) {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      await handleFileBytes(bytes, file.name.replace(/\.ifc$/i, ''));
-      // Reset input so the same file can be re-loaded
-      e.target.value = '';
+      const input = e.target;
+      const files = [...(input.files ?? [])];
+      // Load one after another, not in parallel: the first model fixes the shared coordinate
+      // offset that every later model (and the void meshes) is aligned to.
+      for (const [i, file] of files.entries()) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const step = files.length > 1 ? `${i + 1}/${files.length}` : undefined;
+        if (!(await handleFileBytes(bytes, file.name.replace(/\.ifc$/i, ''), step))) break;
+      }
+      // Reset input so the same files can be re-loaded
+      input.value = '';
     }
 
     // -------------------------------------------------------------------------
@@ -365,7 +450,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         case 'ready':
           return 'Ready — load an IFC file';
         case 'loading':
-          return `Loading IFC… ${status.percent.toFixed(0)}%`;
+          return `${status.label ?? 'Loading IFC'}${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`;
         case 'loaded':
           return `Loaded ${status.model.elementCount} elements`;
         case 'error':
@@ -381,162 +466,215 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     // -------------------------------------------------------------------------
     return (
       <div className={styles.viewerWrapper}>
-        {/* IFC load progress bar — sits at the very top edge of the viewer */}
-        {status.tag === 'loading' && (
-          <div className={styles.loadingBar} aria-hidden="true">
-            <div
-              className={`${styles.loadingBarFill}${status.percent === 0 ? ` ${styles.loadingBarIndeterminate}` : ''}`}
-              style={status.percent > 0 ? { width: `${status.percent}%` } : undefined}
+        {/* Canvas column — fills the space left of the side panel */}
+        <div className={styles.canvasColumn}>
+          {/* IFC load progress bar */}
+          {status.tag === 'loading' && (
+            <div className={styles.loadingBar} aria-hidden="true">
+              <div
+                className={`${styles.loadingBarFill}${status.percent === 0 ? ` ${styles.loadingBarIndeterminate}` : ''}`}
+                style={status.percent > 0 ? { width: `${status.percent}%` } : undefined}
+              />
+            </div>
+          )}
+
+          {/* Three.js will append a <canvas> here. Clicks pick void meshes / IFC elements. */}
+          <div
+            ref={containerRef}
+            className={styles.canvas}
+            onClick={(e) => void handleCanvasClick(e)}
+          />
+
+          {/* Toolbar floats over the canvas column */}
+          <div className={styles.toolbar}>
+            {/* Load IFC button */}
+            <button
+              type="button"
+              className={styles.loadBtn}
+              onClick={handleLoadButtonClick}
+              disabled={isLoading || !canLoad}
+              title="Load one or more local .ifc files into the 3D viewer (select several to federate them)"
+            >
+              {status.tag === 'loading'
+                ? `Loading${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`
+                : 'Load IFC'}
+            </button>
+
+            {forma && (
+              <button
+                type="button"
+                className={styles.loadBtn}
+                onClick={() => setFormaOpen(true)}
+                disabled={isLoading || !canLoad}
+                data-testid="forma-open"
+                title="Open IFC models from your Forma (Autodesk Docs) projects; signs in with Autodesk"
+              >
+                From Forma…
+              </button>
+            )}
+
+            {/* Visible, reachable file input for Playwright E2E + non-button access */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".ifc"
+              multiple
+              data-testid="ifc-file-input"
+              className={styles.fileInput}
+              onChange={(e) => void handleFileInputChange(e)}
+              aria-label="Select IFC file"
             />
+
+            {/* Camera framing */}
+            <button
+              type="button"
+              className={styles.loadBtn}
+              onClick={handleZoomToSelection}
+              disabled={selection.refs.length === 0}
+              data-testid="zoom-to-selection"
+              title="Zoom the camera to fit the current selection"
+            >
+              Zoom to
+            </button>
+            <button
+              type="button"
+              className={styles.loadBtn}
+              onClick={handleZoomToFit}
+              data-testid="zoom-to-fit"
+              title="Zoom the camera to fit all visible objects"
+            >
+              Zoom to Fit
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.loadBtn} ${voidXray ? styles.toggleOn : ''}`}
+              onClick={() => setVoidXray((on) => !on)}
+              aria-pressed={voidXray}
+              data-testid="void-xray"
+              title="X-ray: show voids through the model instead of hidden inside their slabs and walls"
+            >
+              X-ray voids
+            </button>
+
+            {/* Section plane */}
+            <button
+              type="button"
+              className={styles.loadBtn}
+              onClick={handleSection}
+              disabled={selectedVoidIds.length === 0}
+              data-testid="section-plane"
+              title="Clip to a horizontal plane at the top of the selected voids"
+            >
+              Section
+            </button>
+            <button
+              type="button"
+              className={styles.loadBtn}
+              onClick={handleClearSection}
+              disabled={!sectionActive}
+              data-testid="clear-section-plane"
+              title="Remove the active section plane"
+            >
+              Clear Section
+            </button>
+
+            {/* Status indicator */}
+            <span
+              className={`${styles.statusBadge} ${status.tag === 'error' ? styles.statusError : ''}`}
+              data-testid="ifc-status"
+            >
+              {statusText()}
+            </span>
+
+            {/* Void mesh + selection status for E2E assertions */}
+            <span className={styles.statusBadge} data-testid="void-mesh-status">
+              {`voids: ${voidMeshCount} · selected: ${selection.refs.length}`}
+            </span>
+
+            {/* Unified selection breakdown for E2E assertions */}
+            <span className={styles.statusBadge} data-testid="selection-status">
+              {`sel: ${selection.refs.length} (v:${
+                selection.refs.filter((r) => r.kind === 'void').length
+              } e:${selection.refs.filter((r) => r.kind === 'element').length})`}
+            </span>
           </div>
-        )}
 
-        {/* Three.js will append a <canvas> here. Clicks pick void meshes / IFC elements. */}
-        <div
-          ref={containerRef}
-          className={styles.canvas}
-          onClick={(e) => void handleCanvasClick(e)}
-        />
+          {forma && formaOpen && (
+            <FormaPicker
+              api={forma.api}
+              project={forma.project}
+              onClose={() => setFormaOpen(false)}
+              onLoad={(models) => void loadFromForma(forma.api, forma.project, models)}
+            />
+          )}
 
-        {/* M13: model browser — left drawer overlaying the canvas */}
-        {browserOpen && (
-          <div className={styles.browserDrawer} data-testid="model-browser-drawer">
+          {/* Error overlay (in addition to status badge) */}
+          {status.tag === 'error' && (
+            <div className={styles.errorOverlay}>
+              <span>{status.message}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Side panel (right): model tree above, properties below. Stays mounted when hidden
+            so the tree keeps its expanded nodes; the renderer resizes via its ResizeObserver. */}
+        <aside className={styles.sidePanel} hidden={!panelOpen} data-testid="side-panel">
+          <div className={styles.panelHeader}>
+            <span>Model</span>
+            <button
+              type="button"
+              className={styles.panelToggle}
+              onClick={() => setPanelOpen(false)}
+              aria-label="Hide side panel"
+              title="Hide panel"
+            >
+              ›
+            </button>
+          </div>
+          <div className={styles.browserSection} data-testid="model-browser-drawer">
             <ModelBrowser trees={trees} />
           </div>
-        )}
-
-        {/* Property browser — right drawer overlaying the canvas */}
-        {propertyBrowserOpen && (
-          <div className={styles.propertyDrawer} data-testid="property-browser-drawer">
+          <div className={styles.panelHeader}>
+            <span>Properties</span>
+          </div>
+          <div className={styles.propertySection} data-testid="property-browser-drawer">
             <PropertyBrowser
               properties={elementProperties}
               loading={propertiesLoading}
               elementLabel={elementProperties?.Name}
             />
           </div>
-        )}
-
-        {/* Overlay toolbar */}
-        <div className={styles.toolbar}>
-          {/* Load IFC button */}
+          {comments !== undefined && (
+            <>
+              <div className={styles.panelHeader}>
+                <span>Comments</span>
+              </div>
+              <div className={styles.commentSection} data-testid="comment-drawer">
+                {comments}
+              </div>
+            </>
+          )}
+        </aside>
+        {!panelOpen && (
           <button
             type="button"
-            className={styles.loadBtn}
-            onClick={handleLoadButtonClick}
-            disabled={isLoading || !canLoad}
-            title="Load a local .ifc file into the 3D viewer"
+            className={styles.panelReopen}
+            onClick={() => setPanelOpen(true)}
+            aria-label="Show side panel"
+            data-testid="side-panel-show"
           >
-            {status.tag === 'loading' ? `Loading… ${status.percent.toFixed(0)}%` : 'Load IFC'}
+            ‹ Model
           </button>
-
-          {/* Visible, reachable file input for Playwright E2E + non-button access */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".ifc"
-            data-testid="ifc-file-input"
-            className={styles.fileInput}
-            onChange={(e) => void handleFileInputChange(e)}
-            aria-label="Select IFC file"
-          />
-
-          {/* Camera framing */}
-          <button
-            type="button"
-            className={styles.loadBtn}
-            onClick={handleZoomToSelection}
-            disabled={selection.refs.length === 0}
-            data-testid="zoom-to-selection"
-            title="Zoom the camera to fit the current selection"
-          >
-            Zoom to
-          </button>
-          <button
-            type="button"
-            className={styles.loadBtn}
-            onClick={handleZoomToFit}
-            data-testid="zoom-to-fit"
-            title="Zoom the camera to fit all visible objects"
-          >
-            Zoom to Fit
-          </button>
-
-          {/* Section plane */}
-          <button
-            type="button"
-            className={styles.loadBtn}
-            onClick={handleSection}
-            disabled={selectedVoidIds.length === 0}
-            data-testid="section-plane"
-            title="Clip to a horizontal plane at the top of the selected voids"
-          >
-            Section
-          </button>
-          <button
-            type="button"
-            className={styles.loadBtn}
-            onClick={handleClearSection}
-            disabled={!sectionActive}
-            data-testid="clear-section-plane"
-            title="Remove the active section plane"
-          >
-            Clear Section
-          </button>
-
-          {/* Model browser toggle (M13) */}
-          <button
-            type="button"
-            className={styles.loadBtn}
-            onClick={() => setBrowserOpen((o) => !o)}
-            data-testid="toggle-browser"
-            aria-pressed={browserOpen ? 'true' : 'false'}
-            title="Toggle the model browser (spatial tree)"
-          >
-            {browserOpen ? 'Hide Browser' : 'Browser'}
-          </button>
-
-          {/* Property browser toggle */}
-          <button
-            type="button"
-            className={styles.loadBtn}
-            onClick={() => setPropertyBrowserOpen((o) => !o)}
-            data-testid="toggle-properties"
-            aria-pressed={propertyBrowserOpen ? 'true' : 'false'}
-            title="Toggle the IFC element property browser"
-          >
-            {propertyBrowserOpen ? 'Hide Properties' : 'Properties'}
-          </button>
-
-          {/* Status indicator */}
-          <span
-            className={`${styles.statusBadge} ${status.tag === 'error' ? styles.statusError : ''}`}
-            data-testid="ifc-status"
-          >
-            {statusText()}
-          </span>
-
-          {/* Void mesh + selection status for E2E assertions */}
-          <span className={styles.statusBadge} data-testid="void-mesh-status">
-            {`voids: ${voidMeshCount} · selected: ${selection.refs.length}`}
-          </span>
-
-          {/* Unified selection breakdown for E2E assertions */}
-          <span className={styles.statusBadge} data-testid="selection-status">
-            {`sel: ${selection.refs.length} (v:${
-              selection.refs.filter((r) => r.kind === 'void').length
-            } e:${selection.refs.filter((r) => r.kind === 'element').length})`}
-          </span>
-        </div>
-
-        {/* Error overlay (in addition to status badge) */}
-        {status.tag === 'error' && (
-          <div className={styles.errorOverlay}>
-            <span>{status.message}</span>
-          </div>
         )}
       </div>
     );
   }
 );
+
+/** Model name as the viewer keys it: the file name without .ifc. */
+function modelName(fileName: string): string {
+  return fileName.replace(/\.ifc$/i, '');
+}
 
 export default ThreeDViewer;

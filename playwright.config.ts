@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Vite serves under base '/Voidmanager-website/', so the app root in dev is /Voidmanager-website/.
-const BASE_URL = 'http://localhost:5173/Voidmanager-website/';
+// E2E_BASE_URL lets a second checkout (git worktree) run its own dev server on another port.
+const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5173/Voidmanager-website/';
 
 export default defineConfig({
   testDir: './e2e',

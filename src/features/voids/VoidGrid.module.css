@@ -21,8 +21,15 @@
   flex-shrink: 0;
 }
 
+.bulkSelect:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .summary {
-  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;

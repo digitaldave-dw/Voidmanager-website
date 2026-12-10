@@ -36,35 +36,52 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 // ---------------------------------------------------------------------------
 // Garbage-size guard: values over 100 000 mm are legacy ProjectStartUp artefacts.
 // ---------------------------------------------------------------------------
-const MAX_COORD = 100_000;
+const MAX_SIZE_MM = 100_000;
 
-function guardNum(value: number | null | undefined): string {
-  if (value == null) return '—';
-  if (!isFinite(value) || Math.abs(value) > MAX_COORD) return '—';
+/** Locations may be survey coordinates hundreds of km out; same limit as voidMeshes.ts. */
+const MAX_LOCATION = 1e10;
+
+function guardCoord(value: number | null | undefined): string {
+  if (value == null || !isFinite(value) || Math.abs(value) > MAX_LOCATION) return '—';
   return String(value);
 }
 
-function guardCoord(value: number | null | undefined): string {
-  return guardNum(value);
-}
-
 // ---------------------------------------------------------------------------
-// Dark theme matching global.css palette
+// Dark theme — brand palette (blue-tinted dark + brand-blue accent), matching
+// global.css :root tokens. Extends the existing themeQuartz params; no competing
+// CSS theme is added.
 // ---------------------------------------------------------------------------
 const darkTheme = themeQuartz.withParams({
-  backgroundColor: '#0f1117',
-  foregroundColor: '#e2e8f0',
-  borderColor: '#2d3748',
-  chromeBackgroundColor: '#161b22',
-  oddRowBackgroundColor: '#161b22',
-  rowHoverColor: '#1e2736',
-  selectedRowBackgroundColor: 'rgba(56, 189, 248, 0.15)',
-  headerBackgroundColor: '#161b22',
-  headerTextColor: '#94a3b8',
+  accentColor: '#3278c8', // brand blue — checkboxes, focus, range selection
+  backgroundColor: '#0e1a28',
+  foregroundColor: '#e6edf5',
+  borderColor: '#27425f',
+  chromeBackgroundColor: '#15273b',
+  oddRowBackgroundColor: '#122236',
+  rowHoverColor: '#1b3149',
+  selectedRowBackgroundColor: 'rgba(50, 120, 200, 0.22)',
+  headerBackgroundColor: '#15273b',
+  headerTextColor: '#9fb1c5',
+  fontFamily: '"IBM Plex Sans", system-ui, sans-serif',
+  headerFontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+  headerFontWeight: 600,
   fontSize: 13,
   rowHeight: 34,
   headerHeight: 36,
 });
+
+// ---------------------------------------------------------------------------
+// Status colour-coding — brand semantics. Keys MUST match APPROVAL_STATUSES
+// exactly (the Revit add-in / VmoViewer only recognise these strings).
+// ---------------------------------------------------------------------------
+const STATUS_TEXT_COLOR: Record<ApprovalStatus, string> = {
+  concept: '#9fb1c5', // neutral — not yet started
+  'open for review': '#5b9fe0', // brand blue — in flight
+  approved: '#5bc46a', // brand green — accepted
+  rejected: '#f87171', // red — must keep error semantics legible
+  'released for execution': '#5bc46a', // brand green — go
+  executed: '#5bc46a', // brand green — done
+};
 
 // ---------------------------------------------------------------------------
 // Column definitions
@@ -90,7 +107,7 @@ export const COLUMN_LABELS: Record<string, string> = {
   externalId: 'External ID',
 };
 
-function buildColumnDefs(): ColDef<VoidRow>[] {
+function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
   return [
     {
       colId: 'sequenceName',
@@ -118,11 +135,17 @@ function buildColumnDefs(): ColDef<VoidRow>[] {
       headerName: 'Status',
       field: 'status',
       width: 170,
-      // Plain text — no color pills (per VIEWER_SPEC).
       // M14: the ONLY inline-editable column — a fixed-value select dropdown.
-      editable: true,
+      // Off when nothing can save the change (read-only source).
+      editable: canEditStatus,
       cellEditor: 'agSelectCellEditor',
       cellEditorParams: { values: [...APPROVAL_STATUSES] },
+      // Brand status colour-coding — text-only so it stays legible against the
+      // dark rows and the selected-row blue wash.
+      cellStyle: ({ value }: { value: string }) => ({
+        color: STATUS_TEXT_COLOR[value as ApprovalStatus] ?? 'inherit',
+        fontWeight: 500,
+      }),
       filter: 'agTextColumnFilter',
       floatingFilter: true,
       sortable: true,
@@ -146,7 +169,7 @@ function buildColumnDefs(): ColDef<VoidRow>[] {
         const { name, elevation } = data.story;
         if (elevation == null) return name;
         const m = (elevation / 1000).toFixed(3);
-        return `${name} (+${m} m)`;
+        return `${name} (${elevation >= 0 ? '+' : ''}${m} m)`;
       },
       filter: 'agTextColumnFilter',
       floatingFilter: true,
@@ -170,11 +193,11 @@ function buildColumnDefs(): ColDef<VoidRow>[] {
         if (!data) return '—';
         if (data.type === 'circle') {
           const d = data.sizeMm.diameter;
-          return d != null && isFinite(d) && d <= MAX_COORD ? `Ø ${d} mm` : '—';
+          return d != null && isFinite(d) && d <= MAX_SIZE_MM ? `Ø ${d} mm` : '—';
         } else {
           const w = data.sizeMm.width;
           const h = data.sizeMm.height;
-          if (w != null && h != null && isFinite(w) && isFinite(h) && w <= MAX_COORD && h <= MAX_COORD) {
+          if (w != null && h != null && isFinite(w) && isFinite(h) && w <= MAX_SIZE_MM && h <= MAX_SIZE_MM) {
             return `${w} × ${h} mm`;
           }
           return '—';
@@ -191,7 +214,7 @@ function buildColumnDefs(): ColDef<VoidRow>[] {
       valueGetter: ({ data }: { data?: VoidRow }) => {
         if (!data?.thicknessMm) return '—';
         const t = data.thicknessMm;
-        return isFinite(t) && t <= MAX_COORD ? `${t} mm` : '—';
+        return isFinite(t) && t <= MAX_SIZE_MM ? `${t} mm` : '—';
       },
       filter: 'agTextColumnFilter',
       floatingFilter: true,
@@ -342,7 +365,23 @@ export interface VoidGridProps {
   loading: boolean;
   includeClosed: boolean;
   onIncludeClosedChange: (v: boolean) => void;
+  /** Called whenever a void's status is changed in-grid (inline or bulk), with the status it had. */
+  onStatusChange?: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
+  /**
+   * True when the parent saves each change (API source): the grid then does not count
+   * unsaved changes or warn before leaving the page.
+   */
+  savesStatus?: boolean;
+  /**
+   * Whether statuses may be edited. False for read-only sources: the Status cell
+   * and "Set status…" are disabled and `readOnlyReason` explains why.
+   */
+  canEditStatus?: boolean;
+  /** Tooltip on the disabled status controls. */
+  readOnlyReason?: string;
 }
+
+const DEFAULT_READ_ONLY_REASON = 'Read-only: status changes cannot be saved from this source.';
 
 // ---------------------------------------------------------------------------
 // VoidGrid component
@@ -353,9 +392,13 @@ export default function VoidGrid({
   loading,
   includeClosed,
   onIncludeClosedChange,
+  onStatusChange,
+  canEditStatus = true,
+  readOnlyReason = DEFAULT_READ_ONLY_REASON,
+  savesStatus = false,
 }: VoidGridProps) {
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
-  const columnDefs = useMemo(() => buildColumnDefs(), []);
+  const columnDefs = useMemo(() => buildColumnDefs(canEditStatus), [canEditStatus]);
   const summary = useMemo(() => buildSummary(rows), [rows]);
 
   // Unified selection store (grid ↔ 3D ↔ browser).
@@ -370,6 +413,17 @@ export default function VoidGrid({
   useEffect(() => {
     setDirtyIds(new Set());
   }, [rows]);
+
+  // Status edits are kept in this tab only: warn before the page is closed or reloaded.
+  useEffect(() => {
+    if (dirtyIds.size === 0) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirtyIds]);
 
   // Track which columns are visible for the chooser checkboxes.
   const [visibleCols, setVisibleCols] = useState<Set<string>>(
@@ -389,7 +443,8 @@ export default function VoidGrid({
   );
 
   const rowSelection = useMemo(
-    () => ({ mode: 'multiRow' as const }),
+    // Click a row to select it (and fly to it in 3D); Ctrl/Shift+click to add rows.
+    () => ({ mode: 'multiRow' as const, enableClickSelection: true }),
     [],
   );
 
@@ -398,8 +453,10 @@ export default function VoidGrid({
   }, []);
 
   const onSelectionChanged = useCallback((event: SelectionChangedEvent<VoidRow>) => {
-    // Ignore selection events caused by our own programmatic reflection.
-    if (applyingExternalRef.current) return;
+    // Ignore selection events caused by our own programmatic reflection. AG Grid can
+    // fire them after the flag is reset, so also skip every API-driven event: echoing
+    // it would replace a 3D element selection with an empty void selection.
+    if (applyingExternalRef.current || event.source.startsWith('api')) return;
     const selected = event.api.getSelectedRows();
     const refs: SelectionRef[] = selected.map((r) => ({ kind: 'void', voidId: r.id }));
     setSelection(refs, 'grid');
@@ -435,16 +492,19 @@ export default function VoidGrid({
     }
   }, [selection]);
 
-  // M14: mark a void dirty when its status is edited inline.
+  // M14: mark a void dirty when its status is edited inline; propagate to parent.
   const onCellValueChanged = useCallback((e: CellValueChangedEvent<VoidRow>) => {
     const id = e.data?.id;
-    if (id != null) setDirtyIds((prev) => mergeDirty(prev, [id]));
-  }, []);
+    if (id != null && e.newValue !== e.oldValue) {
+      if (!savesStatus) setDirtyIds((prev) => mergeDirty(prev, [id]));
+      onStatusChange?.(id, e.newValue as ApprovalStatus, e.oldValue as ApprovalStatus);
+    }
+  }, [onStatusChange, savesStatus]);
 
   // M14: bulk-apply a status to every selected row (in-memory only).
   const handleBulkStatus = useCallback((status: ApprovalStatus) => {
     const api = gridRef.current?.api;
-    if (!api) return;
+    if (!api || !canEditStatus) return;
     const ids: number[] = [];
     for (const node of api.getSelectedNodes()) {
       if (node.data) {
@@ -452,8 +512,8 @@ export default function VoidGrid({
         ids.push(node.data.id);
       }
     }
-    if (ids.length > 0) setDirtyIds((prev) => mergeDirty(prev, ids));
-  }, []);
+    if (ids.length > 0 && !savesStatus) setDirtyIds((prev) => mergeDirty(prev, ids));
+  }, [canEditStatus, savesStatus]);
 
   const handleColumnToggle = useCallback(
     (colId: string, visible: boolean) => {
@@ -489,7 +549,8 @@ export default function VoidGrid({
               e.target.value = '';
             }
           }}
-          title="Set the approval status for all selected rows"
+          disabled={!canEditStatus}
+          title={canEditStatus ? 'Set the approval status for all selected rows' : readOnlyReason}
         >
           <option value="">Set status…</option>
           {APPROVAL_STATUSES.map((s) => (
@@ -501,8 +562,13 @@ export default function VoidGrid({
 
         {/* M14: in-memory unsaved-edits indicator (write-back deferred) */}
         {dirtyIds.size > 0 && (
-          <span className={styles.dirtyBadge} data-testid="dirty-status" title="Status edits are in-memory only — not written to the .db">
-            {dirtyIds.size} unsaved
+          <span
+            className={styles.dirtyBadge}
+            data-testid="dirty-status"
+            role="status"
+            title="Saving status changes is not built yet. These changes are lost when you reload the page or switch project."
+          >
+            {dirtyIds.size} {dirtyIds.size === 1 ? 'change' : 'changes'} not saved
           </span>
         )}
 

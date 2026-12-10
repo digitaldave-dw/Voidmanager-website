@@ -18,14 +18,21 @@
 import * as THREE from 'three';
 import * as OBC from '@thatopen/components';
 import type { VoidRow } from '../../data/VoidRepository';
-import { buildVoidMeshes, setVoidHighlight } from './voidMeshes';
+import { buildVoidMeshes, setVoidHighlight, setVoidsXray } from './voidMeshes';
 import { sphereFromBox, unionBoxes } from './boxUtils';
-import { chooseNearestHit, type VoidHit, type ElementHit } from './pick';
+import {
+  chooseNearestHit,
+  nearestPickable,
+  NON_PICKABLE_CATEGORIES,
+  type VoidHit,
+  type ElementHit,
+} from './pick';
 import { buildIfcIndex, resolveVoidToElement } from '../../lib/ifcIndex';
 import type { IfcIndex } from '../../lib/ifcIndex';
 import type { SelectionRef } from '../../store/selectionStore';
 import type { RawSpatialNode } from '../browser/spatialTree';
 import * as FRAGS from '@thatopen/fragments';
+import { addMissingElementClasses } from './importerClasses';
 
 export interface LoadedModel {
   /** The fragments model id (set as the `name` parameter to ifcLoader.load) */
@@ -81,6 +88,8 @@ export interface WorldController {
   setSelection(refs: SelectionRef[]): Promise<void>;
   /** Fit the camera to the bounding sphere of the current selection (Zoom to). */
   zoomToSelection(): Promise<void>;
+  /** X-ray: draw voids through the model so they are not hidden inside their hosts. */
+  setVoidXray(on: boolean): void;
   /** Fit the camera to all visible objects — models + void group (Zoom to Fit). */
   zoomToFit(): Promise<void>;
   /**
@@ -165,12 +174,15 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
   world.scene = new OBC.SimpleScene(components);
   world.renderer = new OBC.SimpleRenderer(components, container);
+  // Hide the That Open Company wordmark that SimpleRenderer overlays on the viewport
+  // (official switch since @thatopen/components 3.6).
+  world.renderer.showLogo = false;
   world.camera = new OBC.OrthoPerspectiveCamera(components);
 
   components.init();
 
-  // Dark background matching the app theme (#0f172a / --bg)
-  world.scene.three.background = new THREE.Color(0x0f172a);
+  // Dark background matching the brand Home-hero dark (#0e1a28 / --bg)
+  world.scene.three.background = new THREE.Color(0x0e1a28);
 
   // Setup scene defaults (lights, etc.)
   world.scene.setup();
@@ -290,7 +302,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     const planes: THREE.Plane[] = simplePlane ? [simplePlane.three] : [];
     voidGroup.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh && !(obj as THREE.Points).isPoints) return; // void meshes and their markers
       const mat = mesh.material as THREE.Material | THREE.Material[];
       if (!mat) return;
       if (Array.isArray(mat)) {
@@ -325,6 +337,23 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
   /** Map from fragments model id → human-readable name (filename without extension). */
   const loadedModels = new Map<string, string>();
+  /** Per model: localIds that must not catch clicks (rooms, openings), loaded lazily. */
+  const nonPickableIds = new Map<string, Promise<Set<number>>>();
+
+  function getNonPickableIds(modelId: string, model: FRAGS.FragmentsModel): Promise<Set<number>> {
+    let ids = nonPickableIds.get(modelId);
+    if (!ids) {
+      ids = model
+        .getItemsOfCategories([...NON_PICKABLE_CATEGORIES])
+        .then((byCategory) => new Set(Object.values(byCategory).flat()))
+        .catch((e) => {
+          console.warn('[world] getItemsOfCategories failed:', e);
+          return new Set<number>();
+        });
+      nonPickableIds.set(modelId, ids);
+    }
+    return ids;
+  }
 
   /** Which model the current voidToElement map resolves against (null if none). */
   let voidMatchModelId: string | null = null;
@@ -358,6 +387,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     // frame (offsets computed from the first model are reused for every subsequent
     // model). Required for federated IFC files from the same project to overlay.
     const model = await ifcLoader.load(bytes, true, name, {
+      instanceCallback: addMissingElementClasses,
       processData: {
         progressCallback: (percent: number) => {
           onProgress?.({ percent });
@@ -367,6 +397,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
     const modelId = model.modelId ?? name;
     loadedModels.set(modelId, name);
+    nonPickableIds.delete(modelId);
 
     // On the first model, record the web-ifc coordination matrix translation so
     // void meshes can be shifted by the same amount. web-ifc bakes a coordination
@@ -455,6 +486,13 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     console.debug('[world] void→element matches:', voidToElement.size, 'of', voidMeshMap.size);
   }
 
+  let voidXray = true;
+
+  function setVoidXray(on: boolean): void {
+    voidXray = on;
+    if (voidGroup) setVoidsXray(voidGroup, on);
+  }
+
   /** Kept in sync by setVoids — needed for resolveVoidToElement lookups. */
   const _currentVoids: VoidRow[] = [];
 
@@ -480,6 +518,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
     voidGroup = group;
     voidMeshMap = byVoidId;
+    setVoidsXray(voidGroup, voidXray);
     // Apply coordination offset so void meshes stay co-located with IFC geometry.
     if (coordinationOffset) voidGroup.position.copy(coordinationOffset);
     world.scene.three.add(voidGroup);
@@ -690,6 +729,8 @@ export async function createWorldController(container: HTMLDivElement): Promise<
       );
       const ray = new THREE.Raycaster();
       ray.setFromCamera(ndc, world.camera.three);
+      // Geometry closer than the near plane is clipped; don't let it catch clicks.
+      ray.near = world.camera.three.near;
       const hits = ray.intersectObjects(voidGroup.children, false);
       if (hits.length > 0) {
         const voidId = hits[0].object.userData.voidId as number | undefined;
@@ -703,23 +744,34 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     // Try all loaded models; keep the nearest hit.
     let elementHit: ElementHit | null = null;
     let elementHitModelId: string | null = null;
+    const cam = world.camera.three;
+    const camPos = cam.getWorldPosition(new THREE.Vector3());
+    const viewDir = cam.getWorldDirection(new THREE.Vector3());
     for (const [modelId] of loadedModels) {
       const model = fragments.list.get(modelId);
       if (!model) continue;
       try {
-        const result = (await model.raycast({
-          camera: world.camera.three,
-          mouse: new THREE.Vector2(clientX, clientY),
-          dom,
-        })) as { localId?: number; distance?: number; point?: THREE.Vector3 } | null;
-        if (result && typeof result.localId === 'number') {
-          const dist =
-            result.distance ??
-            (result.point ? world.camera.three.position.distanceTo(result.point) : Infinity);
-          if (!elementHit || dist < elementHit.distance) {
-            elementHit = { kind: 'element', localId: result.localId, distance: dist };
-            elementHitModelId = modelId;
-          }
+        // raycastAll, not raycast: the nearest hit is often a room (IfcSpace) that
+        // wraps the slab or pipe the user actually clicked.
+        const [results, excluded] = await Promise.all([
+          model.raycastAll({
+            camera: world.camera.three,
+            mouse: new THREE.Vector2(clientX, clientY),
+            dom,
+          }) as Promise<{ localId?: number; distance?: number; point?: THREE.Vector3 }[] | null>,
+          getNonPickableIds(modelId, model),
+        ]);
+        const hits = (results ?? [])
+          .filter((r) => typeof r.localId === 'number')
+          .map((r) => ({
+            localId: r.localId as number,
+            distance: r.distance ?? (r.point ? camPos.distanceTo(r.point) : Infinity),
+            depth: r.point ? r.point.clone().sub(camPos).dot(viewDir) : undefined,
+          }));
+        const best = nearestPickable(hits, excluded, cam.near);
+        if (best && (!elementHit || best.distance < elementHit.distance)) {
+          elementHit = { kind: 'element', localId: best.localId, distance: best.distance };
+          elementHitModelId = modelId;
         }
       } catch (e) {
         console.warn('[world] fragments raycast failed:', e);
@@ -931,6 +983,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
     const resolvedId = model.modelId ?? id;
     loadedModels.set(resolvedId, id);
+    nonPickableIds.delete(resolvedId);
 
     // Fragment models (cache restore) have the coordination offset baked into their
     // vertex geometry — read it via getCoordinates() the same way loadIfc does.
@@ -1000,6 +1053,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
   function dispose(): void {
     loadedModels.clear();
+    nonPickableIds.clear();
     highlightedElements.clear();
     // Capture the canvas before tearing components down.
     const canvasEl = world.renderer?.three.domElement ?? null;
@@ -1026,6 +1080,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     setVoids,
     setSelection,
     zoomToSelection,
+    setVoidXray,
     zoomToFit,
     pickAt,
     getSpatialStructures,

@@ -1,0 +1,75 @@
+/* Slim top bar shared by the viewer and the organization page: brand, nav, then page controls. */
+
+.topBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.2rem 0.6rem;
+  min-height: 34px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  flex-shrink: 0;
+}
+
+/* Brand-gradient hairline along the bottom edge of the bar. */
+.topBar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--grad);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Brand + nav merged into the slim bar (global nav is hidden on /viewer) */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.brandGlyph {
+  flex: none;
+  display: block;
+}
+
+.nav {
+  display: flex;
+  gap: 0.85rem;
+}
+
+.navLink,
+.navLinkActive {
+  color: var(--text-dim);
+  text-decoration: none;
+  font-size: 0.82rem;
+  padding-bottom: 2px;
+  transition: color 0.15s ease;
+}
+
+.navLink:hover {
+  color: var(--text);
+}
+
+/* Active link gets a blue→green gradient underline (border-image: only the
+   bottom edge has width, so only it paints the gradient slice). */
+.navLinkActive {
+  color: var(--text);
+  border-bottom: 2px solid transparent;
+  border-image: var(--grad) 1;
+}
+
+/* Pushes everything after it to the right side of the bar */
+.barSpacer {
+  flex: 1;
+}

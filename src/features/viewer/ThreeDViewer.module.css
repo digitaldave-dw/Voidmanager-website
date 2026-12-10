@@ -1,21 +1,31 @@
-/* ThreeDViewer — 3D canvas + toolbar overlay */
+/* ThreeDViewer — canvas | side panel (model tree above properties), panel can be hidden */
 
 .viewerWrapper {
   position: relative;
   width: 100%;
   height: 100%;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   background: var(--bg-elev, #1e293b);
   overflow: hidden;
 }
 
-/* Three.js canvas container — fills the wrapper */
+/* Model browser panel — left fixed column */
+/* Canvas column — fills the space between the two panels */
+.canvasColumn {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Three.js canvas container — fills the canvas column */
 .canvas {
   flex: 1;
   min-height: 0;
   width: 100%;
-  /* Ensure Three.js canvas fills this div */
 }
 
 /* canvas element injected by Three.js / SimpleRenderer */
@@ -26,7 +36,7 @@
   outline: none;
 }
 
-/* Toolbar floats at the top of the 3D pane */
+/* Toolbar floats at the top of the canvas column */
 .toolbar {
   position: absolute;
   top: 0.5rem;
@@ -37,22 +47,7 @@
   align-items: center;
   gap: 0.5rem;
   z-index: 10;
-  pointer-events: none; /* let clicks through to canvas by default */
-}
-
-/* Model browser drawer — left side, below the toolbar row */
-.browserDrawer {
-  position: absolute;
-  top: 2.75rem;
-  left: 0.5rem;
-  bottom: 0.5rem;
-  width: 260px;
-  z-index: 9;
-  background: rgba(15, 17, 23, 0.92);
-  border: 1px solid var(--border, #334155);
-  border-radius: var(--radius, 6px);
-  overflow: hidden;
-  backdrop-filter: blur(4px);
+  pointer-events: none;
 }
 
 .toolbar > * {
@@ -60,19 +55,21 @@
 }
 
 .loadBtn {
-  background: rgba(30, 41, 59, 0.85);
-  color: var(--text, #f1f5f9);
-  border: 1px solid var(--border, #334155);
-  border-radius: var(--radius, 6px);
+  background: rgba(21, 39, 59, 0.85);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: 0.3rem 0.75rem;
   font-size: 0.8rem;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 0.15s, border-color 0.15s;
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
 
 .loadBtn:hover:not(:disabled) {
-  background: rgba(51, 65, 85, 0.9);
+  background: rgba(27, 49, 73, 0.95);
+  border-color: rgba(91, 159, 224, 0.45);
 }
 
 .loadBtn:disabled {
@@ -80,24 +77,95 @@
   cursor: default;
 }
 
+/* Pressed state of toggle buttons (aria-pressed) */
+.toggleOn {
+  border-color: var(--accent, #3278c8);
+  box-shadow: inset 0 0 0 1px var(--accent, #3278c8);
+}
+
 /* File input: hidden visually; kept in DOM so Playwright setInputFiles() still works */
 .fileInput {
   display: none;
 }
 
-/* Property browser drawer — right side, below the toolbar row */
-.propertyDrawer {
-  position: absolute;
-  top: 2.75rem;
-  right: 0.5rem;
-  bottom: 0.5rem;
-  width: 260px;
-  z-index: 9;
-  background: rgba(15, 17, 23, 0.92);
-  border: 1px solid var(--border, #334155);
-  border-radius: var(--radius, 6px);
+/* Property browser panel — right fixed column */
+.sidePanel {
+  flex: 0 0 300px;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 26, 40, 0.97);
+  border-left: 1px solid var(--border);
   overflow: hidden;
-  backdrop-filter: blur(4px);
+}
+
+.sidePanel[hidden] {
+  display: none;
+}
+
+.panelHeader {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim, #94a3b8);
+  border-bottom: 1px solid var(--border);
+}
+
+.panelHeader + .browserSection,
+.panelHeader + .propertySection {
+  border-bottom: 1px solid var(--border);
+}
+
+/* Tree gets ~60% of the height, properties the rest; both scroll on their own. */
+.browserSection {
+  flex: 3 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.propertySection {
+  flex: 2 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.panelToggle,
+.panelReopen {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim, #94a3b8);
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+}
+
+.panelToggle {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.95rem;
+}
+
+.panelToggle:hover,
+.panelReopen:hover {
+  color: var(--text, #e2e8f0);
+  border-color: var(--text-dim, #94a3b8);
+}
+
+/* Shown on the canvas' right edge while the panel is hidden. */
+.panelReopen {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 2;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+  background: rgba(14, 26, 40, 0.9);
 }
 
 /* Loading progress bar — thin strip at top edge during IFC load */
@@ -115,7 +183,7 @@
 
 .loadingBarFill {
   height: 100%;
-  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  background: linear-gradient(90deg, var(--blue), var(--green));
   transition: width 0.15s ease-out;
   border-radius: 0 2px 2px 0;
 }
@@ -125,18 +193,28 @@
   100% { transform: translateX(400%); }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .loadingBarIndeterminate {
+    animation: none;
+    width: 100%;
+  }
+}
+
 .loadingBarIndeterminate {
   width: 25%;
   animation: loadingSlide 1.4s ease-in-out infinite;
 }
 
 .statusBadge {
-  font-size: 0.75rem;
-  color: var(--text-dim, #94a3b8);
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid var(--border, #334155);
-  border-radius: var(--radius, 6px);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+  background: rgba(21, 39, 59, 0.8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: 0.2rem 0.55rem;
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   white-space: nowrap;
 }
@@ -161,4 +239,12 @@
   font-size: 0.82rem;
   max-width: 90%;
   z-index: 10;
+}
+
+/* Comments of the selected void (API source only), below the properties. */
+.commentSection {
+  flex: 3 1 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
 }

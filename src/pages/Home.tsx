@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import './Home.css';
 
+import BrandMark from '../components/BrandMark';
 import logoUrl from '../assets/home/logo.png';
 import hero3dUrl from '../assets/home/hero-3d.png';
 import shotTableUrl from '../assets/home/shot-table.png';
@@ -53,14 +54,9 @@ const IconWindow = () => (
 );
 
 // Window-bar brand mark — replaces the macOS "traffic-light" dots (Void Manager
-// ships on Windows / Revit, so the Apple controls were misleading). It echoes
-// the logo: a blue ring (structure) around a green core (the void).
-const WinGlyph = () => (
-  <svg className="win-glyph" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-    <circle cx="8" cy="8" r="6.4" fill="none" stroke="#4a8fd6" strokeWidth="1.6" />
-    <circle cx="8" cy="8" r="2.5" fill="#54c46a" />
-  </svg>
-);
+// ships on Windows / Revit, so the Apple controls were misleading). Shares the
+// BrandMark glyph with the Viewer: a blue ring (structure) around a green core.
+const WinGlyph = () => <BrandMark size={15} className="win-glyph" />;
 
 // ---------------------------------------------------------------------------
 // "Anatomy of a coordinated void" — signature diagram.
@@ -298,7 +294,7 @@ export default function Home() {
             <div className="nav-links">
               <a href="#features" onClick={scrollToId('features')}>Features</a>
               <a href="#how" onClick={scrollToId('how')}>How it works</a>
-              <Link to="/viewer">Viewer</Link>
+              <a href={`${import.meta.env.BASE_URL}#/viewer`} target="_blank" rel="noopener noreferrer">Viewer</a>
               <a href="#about" onClick={scrollToId('about')}>About</a>
               <a href="#quote" onClick={scrollToId('quote')}>Request a quote</a>
             </div>
@@ -331,9 +327,9 @@ export default function Home() {
           </div>
           <div className="heroB__avail">
             <span className="avail-pill"><span className="led" /> Available as a Revit plugin</span>
-            <Link className="avail-pill" to="/viewer">
+            <a className="avail-pill" href={`${import.meta.env.BASE_URL}#/viewer`} target="_blank" rel="noopener noreferrer">
               <span className="led" style={{ background: 'var(--blue)' }} /> 3D web viewer — open it →
-            </Link>
+            </a>
           </div>
         </div>
 
@@ -575,7 +571,7 @@ export default function Home() {
               <h4>Product</h4>
               <a href="#features" onClick={scrollToId('features')}>Features</a>
               <a href="#how" onClick={scrollToId('how')}>How it works</a>
-              <Link to="/viewer">3D Viewer</Link>
+              <a href={`${import.meta.env.BASE_URL}#/viewer`} target="_blank" rel="noopener noreferrer">3D Viewer</a>
               <a href="#quote" onClick={scrollToId('quote')}>Request a quote</a>
               <a href="#" onClick={(e) => e.preventDefault()}>Pricing <span className="soon">Soon</span></a>
             </div>

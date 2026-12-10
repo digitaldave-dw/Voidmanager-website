@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from './ApiRepository';
+import { OrganizationApi, canManage, formatDate, invitationLink } from './OrganizationApi';
+
+function fakeFetch(status: number, body: unknown) {
+  return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+    status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body), { status }),
+  );
+}
+
+describe('OrganizationApi', () => {
+  it('sends the invitation as JSON with the sign-in cookie', async () => {
+    const created = { id: 3, email: 'a@example.com', role: 'member', expiresAt: '2026-12-24T09:00:00Z', token: 't' };
+    const fetchFn = fakeFetch(201, created);
+    const api = new OrganizationApi('http://api.test/', fetchFn);
+
+    expect(await api.invite(1, 'a@example.com', 'member')).toEqual(created);
+
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toBe('http://api.test/api/organizations/1/invitations');
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('include');
+    expect(JSON.parse(String(init?.body))).toEqual({ email: 'a@example.com', role: 'member' });
+  });
+
+  it('returns nothing for 204 and sends no body for a delete', async () => {
+    const fetchFn = fakeFetch(204, null);
+    const api = new OrganizationApi('http://api.test', fetchFn);
+
+    await expect(api.removeMember(1, 7)).resolves.toBeUndefined();
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toBe('http://api.test/api/organizations/1/members/7');
+    expect(init?.method).toBe('DELETE');
+    expect(init?.body).toBeUndefined();
+  });
+
+  it('throws ApiError with the server reason', async () => {
+    const api = new OrganizationApi('http://api.test', fakeFetch(409, { detail: 'already a member', code: 'organization.already_member' }));
+
+    const error = await api.invite(1, 'b@example.com', 'admin').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(409);
+    expect((error as ApiError).detail).toBe('already a member');
+  });
+});
+
+describe('helpers', () => {
+  it('builds the invitation link on this site with the token encoded', () => {
+    expect(invitationLink('a+b/c', { origin: 'https://app.test', pathname: '/Voidmanager-website/' })).toBe(
+      'https://app.test/Voidmanager-website/#/invitation?token=a%2Bb%2Fc',
+    );
+  });
+
+  it('only owner and admin manage', () => {
+    expect([canManage('owner'), canManage('admin'), canManage('member')]).toEqual([true, true, false]);
+  });
+
+  it('writes dates as DD-MM-YYYY', () => {
+    expect(formatDate('2026-12-24T12:00:00Z')).toBe('24-12-2026');
+  });
+});
