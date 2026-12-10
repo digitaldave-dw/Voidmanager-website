@@ -8,9 +8,8 @@
  * M6: IndexedDB config caching — save/restore session without re-picking files.
  */
 
-import { useCallback, useMemo, useState, useRef, useEffect, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
-import BrandMark from '../components/BrandMark';
+import { useCallback, useMemo, useState, useRef, useEffect } from 'react';
+import TopBar from '../components/TopBar';
 import DbLoader from '../features/viewer/DbLoader';
 import ThreeDViewer, { type ThreeDViewerHandle } from '../features/viewer/ThreeDViewer';
 import VoidGrid from '../features/voids/VoidGrid';
@@ -58,39 +57,6 @@ type ViewerPhase =
   | { tag: 'needsDb' }
   | { tag: 'loading' }
   | { tag: 'ready'; repo: VoidRepository; canWriteBack: boolean };
-
-// ---------------------------------------------------------------------------
-// Slim merged bar — brand + nav (always present on /viewer) + right-side controls.
-// The global nav is hidden on /viewer (App.tsx), so this carries Home/Viewer.
-// ---------------------------------------------------------------------------
-
-function ViewerBar({ children }: { children?: ReactNode }) {
-  return (
-    <div className={styles.topBar}>
-      <span className={styles.brand}>
-        <BrandMark size={16} className={styles.brandGlyph} />
-        Void Manager
-      </span>
-      <nav className={styles.nav}>
-        <NavLink
-          to="/"
-          end
-          className={({ isActive }) => (isActive ? styles.navLinkActive : styles.navLink)}
-        >
-          Home
-        </NavLink>
-        <NavLink
-          to="/viewer"
-          className={({ isActive }) => (isActive ? styles.navLinkActive : styles.navLink)}
-        >
-          Viewer
-        </NavLink>
-      </nav>
-      <span className={styles.barSpacer} />
-      {children}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Viewer component
@@ -497,7 +463,7 @@ export default function Viewer() {
     return (
       <div className={styles.viewerShell}>
         <h1 className={styles.srOnly}>Viewer</h1>
-        <ViewerBar />
+        <TopBar />
 
         {/* Inline DB-load error banner (replaces alert()) */}
         {dbError && (
@@ -546,7 +512,7 @@ export default function Viewer() {
     return (
       <div className={styles.viewerShell}>
         <h1 className={styles.srOnly}>Viewer</h1>
-        <ViewerBar />
+        <TopBar />
         <div className={styles.loadingOverlay}>
           <span className={styles.spinner} aria-hidden="true" />
           <p className={styles.loadingLabel}>Opening database…</p>
@@ -562,7 +528,7 @@ export default function Viewer() {
       <h1 className={styles.srOnly}>Viewer</h1>
 
       {/* Slim merged bar: brand + nav (left) · project + controls (right) */}
-      <ViewerBar>
+      <TopBar>
         {projects.length > 0 && (
           <label className={styles.projectLabel}>
             <span>Project</span>
@@ -612,7 +578,7 @@ export default function Viewer() {
             {configStatus}
           </span>
         )}
-      </ViewerBar>
+      </TopBar>
 
       {/* 3D viewer — M2 Stage B2 (dominant pane, takes remaining height) */}
       <div className={styles.threeDPane}>

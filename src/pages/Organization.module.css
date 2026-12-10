@@ -1,0 +1,207 @@
+/* Organization and invitation pages */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.25rem 1rem 2rem;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.section {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.9rem 1rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.sectionTitle {
+  margin: 0 0 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.table td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.table tr:last-child td {
+  border-bottom: none;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ownerBadge {
+  color: var(--green-400);
+  font-weight: 600;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
+.inline input {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.section input,
+.section select,
+.switcher select {
+  font: inherit;
+  font-size: 0.84rem;
+  padding: 0.3rem 0.45rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.section button {
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.section button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.section .primary {
+  background: var(--green-700);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.section .quiet {
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.section .danger {
+  background: #7f1d1d;
+  border-color: #b91c1c;
+  color: #fff;
+}
+
+.created {
+  border: 1px solid rgba(91, 196, 106, 0.45);
+  background: rgba(56, 163, 74, 0.08);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem;
+  margin: 0.6rem 0;
+  font-size: 0.84rem;
+}
+
+.created p {
+  margin: 0;
+}
+
+.hint {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  margin: 0.4rem 0;
+}
+
+.notice {
+  color: var(--text-dim);
+}
+
+.ok,
+.error {
+  font-size: 0.84rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--radius);
+  margin: 0 0 1rem;
+}
+
+.ok {
+  color: var(--green-400);
+  background: rgba(56, 163, 74, 0.1);
+  border: 1px solid rgba(91, 196, 106, 0.35);
+}
+
+.error {
+  color: #fca5a5;
+  background: rgba(185, 28, 28, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
