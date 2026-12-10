@@ -1,10 +1,12 @@
 /*
  * Status changes saved through the Void Manager API (plan step 6).
  * Needs a running API in Sample mode; skipped unless E2E_API=1, e.g.:
- *   API:    dotnet run --project src/VoidManager.Api --urls http://localhost:5081   (Cors__AllowedOrigins__0=http://localhost:5174)
- *   Viewer: VITE_API_URL=http://localhost:5081 npx vite --port 5174
- *   Test:   E2E_API=1 E2E_BASE_URL=http://localhost:5174/Voidmanager-website/ npx playwright test viewer-status-save
- * The sample API keeps changes in memory, so each run starts from what the last one left.
+ *   API:    dotnet run --project src/VoidManager.Api --launch-profile http   (port 5080)
+ *   Viewer: npm run dev, with VITE_API_URL=http://localhost:5080 in .env.local
+ *   Test:   E2E_API=1 E2E_BASE_URL=http://localhost:5173/Voidmanager-website/ npx playwright test viewer-status-save
+ * Calls the test makes to the API itself go to the API the viewer uses (read from the viewer's own
+ * requests); E2E_API_URL overrides it. The sample API keeps changes in memory, so each run starts
+ * from what the last one left.
  */
 import { test, expect, type Page } from '@playwright/test';
 
@@ -14,9 +16,19 @@ test.describe.configure({ mode: 'serial' });
 
 const PROJECT = 'Sample project – office building';
 
+/** The API the viewer talks to: E2E_API_URL, or else read from the viewer's first projects request. */
+let apiUrl = process.env.E2E_API_URL;
+
 async function openProject(page: Page) {
+  const projectsRequest = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/api/projects'));
   await page.goto('/#/viewer');
   await page.getByTestId('api-connect').click();
+  if (!apiUrl) {
+    const url = (await projectsRequest).url();
+    apiUrl = url.slice(0, url.lastIndexOf('/api/projects'));
+  } else {
+    projectsRequest.catch(() => {});
+  }
   await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
   await page.getByTestId('project-select').selectOption({ label: PROJECT });
   await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({ timeout: 30_000 });
@@ -85,7 +97,6 @@ test('a refused change is rolled back and the server explains why', async ({ pag
   await openProject(page);
   const { rowIndex, id, status } = await selectRow(page, 2);
   // Someone else changes the void after this page loaded it.
-  const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:5081';
   const other = status === 'executed' ? 'concept' : 'executed';
   const res = await page.request.patch(`${apiUrl}/api/voids/${id}/status`, { data: { status: other } });
   expect(res.ok()).toBe(true);
