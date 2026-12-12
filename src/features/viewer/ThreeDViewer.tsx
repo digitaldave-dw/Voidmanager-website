@@ -21,10 +21,12 @@ import PropertyBrowser from '../browser/PropertyBrowser';
 import { normalizeSpatialStructure, type TreeNode } from '../browser/spatialTree';
 import FormaPicker from '../forma/FormaPicker';
 import { rememberModels, type FormaApi, type FormaModelRef } from '../../data/FormaApi';
+import { SCENE_BACKGROUND, useTheme } from '../../theme/theme';
 import styles from './ThreeDViewer.module.css';
 
 /** localStorage key remembering whether the side panel is open. */
 const PANEL_KEY = 'vm.viewer.sidePanel';
+const MODEL_KEY = 'vm.viewer.modelSection';
 const XRAY_KEY = 'vm.viewer.voidXray';
 
 // ---------------------------------------------------------------------------
@@ -75,10 +77,10 @@ export interface ThreeDViewerProps {
     openOnMount?: boolean;
   };
   /**
-   * Comments of the selected void, shown in the side panel under Properties. Omitted for
-   * sources without comments (a local .db).
+   * The selected void (status, next step, properties, comments), shown at the top of the side
+   * panel above the model tree.
    */
-  comments?: ReactNode;
+  inspector?: ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +88,7 @@ export interface ThreeDViewerProps {
 // ---------------------------------------------------------------------------
 
 const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
-  function ThreeDViewer({ voids = [], forma, comments }, ref) {
+  function ThreeDViewer({ voids = [], forma, inspector }, ref) {
     // Unified selection store (any source: grid / viewer / browser).
     const selection = useSelection();
 
@@ -110,6 +112,18 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
       if (worldReady) controllerRef.current?.setVoidXray(voidXray);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [voidXray, worldReady]);
+
+    // The scene background follows the light or dark theme.
+    const theme = useTheme();
+    useEffect(() => {
+      if (worldReady) controllerRef.current?.setBackground(SCENE_BACKGROUND[theme]);
+    }, [theme, worldReady]);
+
+    // The model tree and the properties fold away, so the void panel gets the room.
+    const [modelOpen, setModelOpen] = useState(() => localStorage.getItem(MODEL_KEY) !== 'closed');
+    useEffect(() => {
+      localStorage.setItem(MODEL_KEY, modelOpen ? 'open' : 'closed');
+    }, [modelOpen]);
 
     // M13: model browser tree.
     const [trees, setTrees] = useState<TreeNode[]>([]);
@@ -231,8 +245,10 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
       void (async () => {
         try {
           await ctrl.setSelection([...selection.refs]);
-          // A row picked in the grid: fly to it so it can be found in the model.
-          if (selection.source === 'grid' && selection.refs.length > 0) await ctrl.zoomToSelection();
+          // A row picked in the list (or "Show in 3D"): fly to it so it can be found in the model.
+          if ((selection.source === 'grid' || selection.source === 'api') && selection.refs.length > 0) {
+            await ctrl.zoomToSelection();
+          }
         } catch (e) {
           console.warn('[ThreeDViewer] setSelection failed', e);
         }
@@ -579,6 +595,10 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
               Clear Section
             </button>
 
+          </div>
+
+          {/* Status line at the bottom of the canvas (also read by the E2E tests) */}
+          <div className={styles.statusStrip}>
             {/* Status indicator */}
             <span
               className={`${styles.statusBadge} ${status.tag === 'error' ? styles.statusError : ''}`}
@@ -617,44 +637,44 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
           )}
         </div>
 
-        {/* Side panel (right): model tree above, properties below. Stays mounted when hidden
-            so the tree keeps its expanded nodes; the renderer resizes via its ResizeObserver. */}
+        {/* Side panel (right): the selected void on top, the model tree and properties below.
+            Stays mounted when hidden so the tree keeps its expanded nodes; the renderer resizes
+            via its ResizeObserver. */}
         <aside className={styles.sidePanel} hidden={!panelOpen} data-testid="side-panel">
-          <div className={styles.panelHeader}>
-            <span>Model</span>
+          <button
+            type="button"
+            className={styles.panelToggle}
+            onClick={() => setPanelOpen(false)}
+            aria-label="Hide side panel"
+            title="Hide panel"
+          >
+            ›
+          </button>
+          {inspector !== undefined && <div className={styles.inspectorSection}>{inspector}</div>}
+          <div className={modelOpen ? `${styles.modelArea} ${styles.modelAreaOpen}` : styles.modelArea}>
             <button
               type="button"
-              className={styles.panelToggle}
-              onClick={() => setPanelOpen(false)}
-              aria-label="Hide side panel"
-              title="Hide panel"
+              className={styles.panelHeader}
+              onClick={() => setModelOpen((o) => !o)}
+              aria-expanded={modelOpen}
             >
-              ›
+              <span className={styles.chevron} aria-hidden="true">{modelOpen ? '▾' : '▸'}</span>
+              Model and properties
             </button>
-          </div>
-          <div className={styles.browserSection} data-testid="model-browser-drawer">
-            <ModelBrowser trees={trees} />
-          </div>
-          <div className={styles.panelHeader}>
-            <span>Properties</span>
-          </div>
-          <div className={styles.propertySection} data-testid="property-browser-drawer">
-            <PropertyBrowser
-              properties={elementProperties}
-              loading={propertiesLoading}
-              elementLabel={elementProperties?.Name}
-            />
-          </div>
-          {comments !== undefined && (
-            <>
-              <div className={styles.panelHeader}>
-                <span>Comments</span>
+            <div className={styles.modelBody} hidden={!modelOpen}>
+              <div className={styles.browserSection} data-testid="model-browser-drawer">
+                <ModelBrowser trees={trees} />
               </div>
-              <div className={styles.commentSection} data-testid="comment-drawer">
-                {comments}
+              <div className={styles.subHeader}>Properties</div>
+              <div className={styles.propertySection} data-testid="property-browser-drawer">
+                <PropertyBrowser
+                  properties={elementProperties}
+                  loading={propertiesLoading}
+                  elementLabel={elementProperties?.Name}
+                />
               </div>
-            </>
-          )}
+            </div>
+          </div>
         </aside>
         {!panelOpen && (
           <button
@@ -664,7 +684,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
             aria-label="Show side panel"
             data-testid="side-panel-show"
           >
-            ‹ Model
+            ‹ Panel
           </button>
         )}
       </div>

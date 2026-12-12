@@ -11,7 +11,7 @@
  *  - Column visibility toggled via gridRef.current.api.applyColumnState()
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AgGridReact } from 'ag-grid-react';
 import {
   AllCommunityModule,
@@ -21,6 +21,7 @@ import {
   type ColDef,
   type GetRowIdParams,
   type GridReadyEvent,
+  type ICellRendererParams,
   type IRowNode,
   type SelectionChangedEvent,
 } from 'ag-grid-community';
@@ -28,6 +29,10 @@ import type { VoidRow } from '../../data/VoidRepository';
 import { APPROVAL_STATUSES, type ApprovalStatus } from '../../data/schema';
 import { setSelection, useSelection, type SelectionRef } from '../../store/selectionStore';
 import { mergeDirty } from './statusEdit';
+import StatusChip from '../status/StatusChip';
+import { useTheme } from '../../theme/theme';
+import VoidFilters from './VoidFilters';
+import { EMPTY_FILTERS, isFiltered, matchesFilters, type VoidFilterState } from './filterState';
 import styles from './VoidGrid.module.css';
 
 // Register all community modules once (safe to call multiple times).
@@ -47,51 +52,64 @@ function guardCoord(value: number | null | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Dark theme — brand palette (blue-tinted dark + brand-blue accent), matching
-// global.css :root tokens. Extends the existing themeQuartz params; no competing
-// CSS theme is added.
+// Grid themes: the same colour tokens as global.css, dark and light.
 // ---------------------------------------------------------------------------
-const darkTheme = themeQuartz.withParams({
-  accentColor: '#3278c8', // brand blue — checkboxes, focus, range selection
-  backgroundColor: '#0e1a28',
-  foregroundColor: '#e6edf5',
-  borderColor: '#27425f',
-  chromeBackgroundColor: '#15273b',
-  oddRowBackgroundColor: '#122236',
-  rowHoverColor: '#1b3149',
-  selectedRowBackgroundColor: 'rgba(50, 120, 200, 0.22)',
-  headerBackgroundColor: '#15273b',
-  headerTextColor: '#9fb1c5',
+const sharedParams = {
+  accentColor: '#3278c8', // brand blue: checkboxes, focus, range selection
   fontFamily: '"IBM Plex Sans", system-ui, sans-serif',
-  headerFontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+  headerFontFamily: '"IBM Plex Sans", system-ui, sans-serif',
   headerFontWeight: 600,
   fontSize: 13,
+  headerFontSize: 12,
   rowHeight: 34,
-  headerHeight: 36,
+  headerHeight: 34,
+  wrapperBorder: false,
+  wrapperBorderRadius: 0,
+  columnBorder: false,
+  cellHorizontalPadding: 10,
+} as const;
+
+const darkTheme = themeQuartz.withParams({
+  ...sharedParams,
+  backgroundColor: '#0e1a28',
+  foregroundColor: '#e6edf5',
+  borderColor: '#1f3550',
+  chromeBackgroundColor: '#0e1a28',
+  oddRowBackgroundColor: '#0e1a28',
+  rowHoverColor: '#15273b',
+  selectedRowBackgroundColor: 'rgba(50, 120, 200, 0.22)',
+  headerBackgroundColor: '#0e1a28',
+  headerTextColor: '#9fb1c5',
 });
 
-// ---------------------------------------------------------------------------
-// Status colour-coding — brand semantics. Keys MUST match APPROVAL_STATUSES
-// exactly (the Revit add-in / VmoViewer only recognise these strings).
-// ---------------------------------------------------------------------------
-const STATUS_TEXT_COLOR: Record<ApprovalStatus, string> = {
-  concept: '#9fb1c5', // neutral — not yet started
-  'open for review': '#5b9fe0', // brand blue — in flight
-  approved: '#5bc46a', // brand green — accepted
-  rejected: '#f87171', // red — must keep error semantics legible
-  'released for execution': '#5bc46a', // brand green — go
-  executed: '#5bc46a', // brand green — done
-};
+const lightTheme = themeQuartz.withParams({
+  ...sharedParams,
+  backgroundColor: '#ffffff',
+  foregroundColor: '#14202e',
+  borderColor: '#e1e7ee',
+  chromeBackgroundColor: '#ffffff',
+  oddRowBackgroundColor: '#ffffff',
+  rowHoverColor: '#f1f4f8',
+  selectedRowBackgroundColor: 'rgba(50, 120, 200, 0.14)',
+  headerBackgroundColor: '#ffffff',
+  headerTextColor: '#536376',
+});
+
+/** Status cell: a chip whose text is the stored value (so the cell reads the same as before). */
+function StatusCell({ value }: ICellRendererParams<VoidRow, ApprovalStatus>) {
+  return value ? <StatusChip status={value} size="sm" /> : null;
+}
 
 // ---------------------------------------------------------------------------
 // Column definitions
 // ---------------------------------------------------------------------------
 
-/** All column IDs that are hidden by default. */
-const HIDDEN_BY_DEFAULT = new Set(['id', 'externalId']);
+/** Columns hidden by default: the list is narrow; the void panel shows the rest. */
+const HIDDEN_BY_DEFAULT = new Set(['type', 'assignedTo', 'size', 'thickness', 'locX', 'locY', 'locZ', 'externalId']);
 
 /** Human-readable label for each column ID (used in column chooser). */
 export const COLUMN_LABELS: Record<string, string> = {
+  id: 'ID',
   sequenceName: 'Seq',
   type: 'Type',
   status: 'Status',
@@ -103,18 +121,27 @@ export const COLUMN_LABELS: Record<string, string> = {
   locX: 'Location X',
   locY: 'Location Y',
   locZ: 'Location Z',
-  id: 'ID',
   externalId: 'External ID',
 };
 
 function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
   return [
     {
+      colId: 'id',
+      headerName: 'ID',
+      field: 'id',
+      width: 92,
+      filter: 'agNumberColumnFilter',
+      floatingFilter: true,
+      sortable: true,
+      cellClass: styles.idCell,
+    },
+    {
       colId: 'sequenceName',
       headerName: 'Seq',
       field: 'sequenceName',
       valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
-      width: 110,
+      width: 90,
       filter: 'agTextColumnFilter',
       floatingFilter: true,
       sortable: true,
@@ -134,18 +161,14 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       colId: 'status',
       headerName: 'Status',
       field: 'status',
-      width: 170,
+      width: 180,
       // M14: the ONLY inline-editable column — a fixed-value select dropdown.
       // Off when nothing can save the change (read-only source).
       editable: canEditStatus,
       cellEditor: 'agSelectCellEditor',
       cellEditorParams: { values: [...APPROVAL_STATUSES] },
-      // Brand status colour-coding — text-only so it stays legible against the
-      // dark rows and the selected-row blue wash.
-      cellStyle: ({ value }: { value: string }) => ({
-        color: STATUS_TEXT_COLOR[value as ApprovalStatus] ?? 'inherit',
-        fontWeight: 500,
-      }),
+      // Shown as a chip in the 3D colour of the status.
+      cellRenderer: StatusCell,
       filter: 'agTextColumnFilter',
       floatingFilter: true,
       sortable: true,
@@ -248,16 +271,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       sortable: true,
     },
     {
-      colId: 'id',
-      headerName: 'ID',
-      field: 'id',
-      width: 80,
-      hide: true,
-      filter: 'agNumberColumnFilter',
-      floatingFilter: true,
-      sortable: true,
-    },
-    {
       colId: 'externalId',
       headerName: 'External ID',
       field: 'externalId',
@@ -272,25 +285,13 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
 }
 
 // ---------------------------------------------------------------------------
-// Summary line
+// Summary: voids per status, as the tooltip of the count line
 // ---------------------------------------------------------------------------
 
 function buildSummary(rows: VoidRow[]): string {
-  const total = rows.length;
-  if (total === 0) return '0 voids';
-
   const counts = new Map<string, number>();
-  for (const v of rows) {
-    counts.set(v.status, (counts.get(v.status) ?? 0) + 1);
-  }
-
-  const parts: string[] = [`${total} void${total !== 1 ? 's' : ''}`];
-  // Emit counts in APPROVAL_STATUSES order, skip zeros.
-  for (const s of APPROVAL_STATUSES) {
-    const n = counts.get(s) ?? 0;
-    if (n > 0) parts.push(`${n} ${s}`);
-  }
-  return parts.join(' · ');
+  for (const v of rows) counts.set(v.status, (counts.get(v.status) ?? 0) + 1);
+  return APPROVAL_STATUSES.flatMap((s) => (counts.get(s) ? [`${counts.get(s)} ${s}`] : [])).join(' · ');
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +380,8 @@ export interface VoidGridProps {
   canEditStatus?: boolean;
   /** Tooltip on the disabled status controls. */
   readOnlyReason?: string;
+  /** Shown between the filters and the grid: the outcome of a save, the reject form. */
+  notices?: ReactNode;
 }
 
 const DEFAULT_READ_ONLY_REASON = 'Read-only: status changes cannot be saved from this source.';
@@ -396,13 +399,38 @@ export default function VoidGrid({
   canEditStatus = true,
   readOnlyReason = DEFAULT_READ_ONLY_REASON,
   savesStatus = false,
+  notices,
 }: VoidGridProps) {
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
-  const columnDefs = useMemo(() => buildColumnDefs(canEditStatus), [canEditStatus]);
+  const theme = useTheme();
+  const columnDefs = useMemo(
+    () => buildColumnDefs(canEditStatus).map((c) => ({ ...c, hide: HIDDEN_BY_DEFAULT.has(c.colId ?? '') })),
+    [canEditStatus],
+  );
   const summary = useMemo(() => buildSummary(rows), [rows]);
+
+  // Filters of the list (search, status chips, field values), applied as AG Grid's external filter
+  // so selection and sorting keep working on the full set of rows.
+  const [filters, setFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const [shown, setShown] = useState(rows.length);
+  useEffect(() => {
+    gridRef.current?.api?.onFilterChanged();
+  }, [filters]);
+  const isExternalFilterPresent = useCallback(() => isFiltered(filtersRef.current), []);
+  const doesExternalFilterPass = useCallback(
+    (node: IRowNode<VoidRow>) => (node.data ? matchesFilters(node.data, filtersRef.current) : true),
+    [],
+  );
+  const updateShown = useCallback(() => {
+    const api = gridRef.current?.api;
+    if (api) setShown(api.getDisplayedRowCount());
+  }, []);
 
   // Unified selection store (grid ↔ 3D ↔ browser).
   const selection = useSelection();
+  const selectedVoids = selection.refs.filter((r) => r.kind === 'void').length;
   // Guards the grid's selectionChanged handler while we programmatically reflect
   // an external (non-grid) selection, so reflection does not echo back to the store.
   const applyingExternalRef = useRef(false);
@@ -533,11 +561,61 @@ export default function VoidGrid({
 
   return (
     <div className={styles.gridWrapper}>
-      {/* Toolbar row */}
-      <div className={styles.toolbar}>
-        <span className={styles.summary}>{summary}</span>
+      <div className={styles.header}>
+        <div className={styles.titleRow}>
+          <h2 className={styles.title}>Voids</h2>
+          <span className={styles.summary} title={summary} data-testid="void-count">
+            {rows.length} in project · {shown} shown
+          </span>
+          <ColumnChooser
+            visibleCols={visibleCols}
+            onToggle={handleColumnToggle}
+            includeClosed={includeClosed}
+            onIncludeClosedChange={onIncludeClosedChange}
+          />
+        </div>
+      </div>
+      <VoidFilters rows={rows} value={filters} onChange={setFilters} />
 
-        {/* M14: bulk status edit for the selected rows */}
+      {notices && <div className={styles.notices}>{notices}</div>}
+
+      {/* AG Grid */}
+      <div className={styles.gridContainer}>
+        <AgGridReact<VoidRow>
+          ref={gridRef}
+          theme={theme === 'light' ? lightTheme : darkTheme}
+          rowData={rows}
+          loading={loading}
+          columnDefs={columnDefs}
+          defaultColDef={defaultColDef}
+          rowSelection={rowSelection}
+          getRowId={(p: GetRowIdParams<VoidRow>) => String(p.data.id)}
+          onGridReady={onGridReady}
+          onSelectionChanged={onSelectionChanged}
+          onCellValueChanged={onCellValueChanged}
+          isExternalFilterPresent={isExternalFilterPresent}
+          doesExternalFilterPass={doesExternalFilterPass}
+          onModelUpdated={updateShown}
+          suppressCellFocus={false}
+          animateRows={false}
+        />
+      </div>
+
+      {/* Footer: what is selected, and the status for all of it */}
+      <div className={styles.footer}>
+        <span className={styles.selected} data-testid="selected-count">
+          {selectedVoids === 0 ? 'None selected' : `${selectedVoids} selected`}
+        </span>
+        {dirtyIds.size > 0 && (
+          <span
+            className={styles.dirtyBadge}
+            data-testid="dirty-status"
+            role="status"
+            title="Saving status changes is not built yet. These changes are lost when you reload the page or switch project."
+          >
+            {dirtyIds.size} {dirtyIds.size === 1 ? 'change' : 'changes'} not saved
+          </span>
+        )}
         <select
           className={styles.bulkSelect}
           data-testid="bulk-status-select"
@@ -550,53 +628,16 @@ export default function VoidGrid({
             }
           }}
           disabled={!canEditStatus}
+          aria-label="Set status for the selected voids"
           title={canEditStatus ? 'Set the approval status for all selected rows' : readOnlyReason}
         >
-          <option value="">Set status…</option>
+          <option value="">Set status for selected…</option>
           {APPROVAL_STATUSES.map((s) => (
             <option key={s} value={s}>
               {s}
             </option>
           ))}
         </select>
-
-        {/* M14: in-memory unsaved-edits indicator (write-back deferred) */}
-        {dirtyIds.size > 0 && (
-          <span
-            className={styles.dirtyBadge}
-            data-testid="dirty-status"
-            role="status"
-            title="Saving status changes is not built yet. These changes are lost when you reload the page or switch project."
-          >
-            {dirtyIds.size} {dirtyIds.size === 1 ? 'change' : 'changes'} not saved
-          </span>
-        )}
-
-        <ColumnChooser
-          visibleCols={visibleCols}
-          onToggle={handleColumnToggle}
-          includeClosed={includeClosed}
-          onIncludeClosedChange={onIncludeClosedChange}
-        />
-      </div>
-
-      {/* AG Grid */}
-      <div className={styles.gridContainer}>
-        <AgGridReact<VoidRow>
-          ref={gridRef}
-          theme={darkTheme}
-          rowData={rows}
-          loading={loading}
-          columnDefs={columnDefs}
-          defaultColDef={defaultColDef}
-          rowSelection={rowSelection}
-          getRowId={(p: GetRowIdParams<VoidRow>) => String(p.data.id)}
-          onGridReady={onGridReady}
-          onSelectionChanged={onSelectionChanged}
-          onCellValueChanged={onCellValueChanged}
-          suppressCellFocus={false}
-          animateRows={false}
-        />
       </div>
     </div>
   );

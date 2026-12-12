@@ -1,0 +1,230 @@
+/**
+ * Filter bar of the void list: search, status chips with counts, and value filters per field
+ * (shown as tokens, edited in a menu with a search box and counts).
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { VoidRow } from '../../data/VoidRepository';
+import { APPROVAL_STATUSES } from '../../data/schema';
+import { STATUS_KEY, STATUS_LABEL, statusVars } from '../status/status';
+import {
+  EMPTY_FILTERS,
+  FILTER_FIELDS,
+  fieldOptions,
+  isFiltered,
+  matchesFilters,
+  setField,
+  statusCounts,
+  toggleStatus,
+  type FilterField,
+  type VoidFilterState,
+} from './filterState';
+import styles from './VoidFilters.module.css';
+
+export interface VoidFiltersProps {
+  rows: VoidRow[];
+  value: VoidFilterState;
+  onChange: (next: VoidFilterState) => void;
+}
+
+const labelOf = (field: FilterField) => FILTER_FIELDS.find((f) => f.field === field)?.label ?? field;
+
+export default function VoidFilters({ rows, value, onChange }: VoidFiltersProps) {
+  const counts = useMemo(() => statusCounts(rows, value), [rows, value]);
+  // Which menu is open: the field list ("add") or the values of one field.
+  const [menu, setMenu] = useState<'add' | FilterField | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // Close the menu on Escape or a click outside the filter bar.
+  useEffect(() => {
+    if (menu === null) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null);
+    const onDown = (e: PointerEvent) => {
+      if (barRef.current && !barRef.current.contains(e.target as Node)) setMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onDown);
+    };
+  }, [menu]);
+
+  const activeFields = FILTER_FIELDS.filter(({ field }) => value.fields[field] !== undefined);
+  const unusedFields = FILTER_FIELDS.filter(({ field }) => value.fields[field] === undefined);
+
+  return (
+    <div className={styles.bar} ref={barRef} data-testid="void-filters">
+      <div className={styles.searchRow}>
+        <svg className={styles.searchIcon} viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
+          <path d="m16 16 4.5 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        <input
+          type="search"
+          className={styles.search}
+          placeholder="Search ID, host, level, sequence…"
+          aria-label="Search voids"
+          data-testid="void-search"
+          value={value.search}
+          onChange={(e) => onChange({ ...value, search: e.target.value })}
+        />
+      </div>
+
+      <div className={styles.chips} role="group" aria-label="Filter by status">
+        {APPROVAL_STATUSES.map((s) => {
+          const on = value.statuses.includes(s);
+          return (
+            <button
+              key={s}
+              type="button"
+              className={on ? `${styles.statusChip} ${styles.statusChipOn}` : styles.statusChip}
+              style={statusVars(s)}
+              aria-pressed={on}
+              data-testid={`status-filter-${STATUS_KEY[s]}`}
+              onClick={() => onChange(toggleStatus(value, s))}
+              title={on ? `Stop filtering on ${s}` : `Show ${s} voids`}
+            >
+              <span className={styles.swatch} aria-hidden="true" />
+              {STATUS_LABEL[s]}
+              <span className={styles.count}>{counts[s]}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className={styles.tokens}>
+        {activeFields.map(({ field, label }) => {
+          const values = value.fields[field] ?? [];
+          return (
+            <span key={field} className={styles.token} data-testid="filter-token" data-field={field}>
+              <button
+                type="button"
+                className={styles.tokenBody}
+                onClick={() => setMenu(menu === field ? null : field)}
+                aria-expanded={menu === field}
+                title={`${label}: ${values.join(', ')}`}
+              >
+                <span className={styles.tokenLabel}>{label}:</span> {values[0]}
+                {values.length > 1 && <span className={styles.more}> +{values.length - 1}</span>}
+              </button>
+              <button
+                type="button"
+                className={styles.tokenRemove}
+                aria-label={`Remove the ${label} filter`}
+                onClick={() => onChange(setField(value, field, []))}
+              >
+                ×
+              </button>
+            </span>
+          );
+        })}
+        {unusedFields.length > 0 && (
+          <button
+            type="button"
+            className={styles.addFilter}
+            onClick={() => setMenu(menu === 'add' ? null : 'add')}
+            aria-expanded={menu === 'add'}
+            aria-haspopup="menu"
+            data-testid="add-filter"
+          >
+            + Add filter
+          </button>
+        )}
+        {isFiltered(value) && (
+          <button type="button" className={styles.clearAll} onClick={() => onChange(EMPTY_FILTERS)} data-testid="clear-filters">
+            Clear all
+          </button>
+        )}
+      </div>
+
+      {menu === 'add' && (
+        <div className={styles.menu} role="menu" aria-label="Add a filter">
+          {unusedFields.map(({ field, label }) => (
+            <button key={field} type="button" role="menuitem" className={styles.menuItem} onClick={() => setMenu(field)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {menu !== null && menu !== 'add' && (
+        <FieldMenu
+          key={menu}
+          rows={rows}
+          filters={value}
+          field={menu}
+          onApply={(values) => {
+            onChange(setField(value, menu, values));
+            setMenu(null);
+          }}
+          onCancel={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function FieldMenu({
+  rows,
+  filters,
+  field,
+  onApply,
+  onCancel,
+}: {
+  rows: VoidRow[];
+  filters: VoidFilterState;
+  field: FilterField;
+  onApply: (values: string[]) => void;
+  onCancel: () => void;
+}) {
+  const options = useMemo(() => fieldOptions(rows, filters, field), [rows, filters, field]);
+  const [picked, setPicked] = useState<string[]>(() => filters.fields[field] ?? []);
+  const [query, setQuery] = useState('');
+  const label = labelOf(field);
+  const q = query.trim().toLowerCase();
+  const shown = q === '' ? options : options.filter((o) => o.value.toLowerCase().includes(q));
+  // How many voids the list shows after applying, so the button can say it.
+  const preview = useMemo(() => {
+    const next = setField(filters, field, picked);
+    return rows.filter((r) => matchesFilters(r, next)).length;
+  }, [rows, filters, field, picked]);
+
+  return (
+    <div className={styles.menu} role="dialog" aria-label={`Filter by ${label}`} data-testid="filter-menu">
+      <div className={styles.menuTitle}>{label}</div>
+      <input
+        type="search"
+        className={styles.menuSearch}
+        placeholder={`Search ${label.toLowerCase()}…`}
+        aria-label={`Search ${label.toLowerCase()} values`}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        autoFocus
+      />
+      <div className={styles.options}>
+        {shown.length === 0 && <p className={styles.empty}>No values match.</p>}
+        {shown.map((o) => (
+          <label key={o.value} className={styles.option}>
+            <input
+              type="checkbox"
+              checked={picked.includes(o.value)}
+              onChange={(e) =>
+                setPicked((p) => (e.target.checked ? [...p, o.value] : p.filter((v) => v !== o.value)))
+              }
+            />
+            <span className={styles.optionValue}>{o.value}</span>
+            <span className={styles.count}>{o.count}</span>
+          </label>
+        ))}
+      </div>
+      <div className={styles.menuActions}>
+        <button type="button" className={styles.ghost} onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className={styles.primary} onClick={() => onApply(picked)} data-testid="filter-apply">
+          {picked.length === 0 ? 'Show all' : `Show ${preview} ${preview === 1 ? 'void' : 'voids'}`}
+        </button>
+      </div>
+    </div>
+  );
+}

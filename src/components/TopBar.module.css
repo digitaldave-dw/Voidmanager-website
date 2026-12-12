@@ -1,15 +1,14 @@
-/* Slim top bar shared by the viewer and the organization page: brand, nav, then page controls. */
+/* Top bar shared by the viewer, organization and invitation pages: brand, nav, page controls, theme. */
 
 .topBar {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.2rem 0.6rem;
-  min-height: 34px;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius) var(--radius) 0 0;
+  gap: 0.75rem;
+  padding: 0 0.9rem;
+  min-height: 46px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--divider);
   flex-shrink: 0;
 }
 
@@ -22,20 +21,20 @@
   bottom: -1px;
   height: 1px;
   background: var(--grad);
-  opacity: 0.55;
+  opacity: 0.45;
   pointer-events: none;
 }
 
-/* Brand + nav merged into the slim bar (global nav is hidden on /viewer) */
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  font-family: var(--font-ui);
+  gap: 0.5rem;
   font-weight: 600;
   letter-spacing: -0.01em;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   color: var(--text);
+  text-decoration: none;
+  margin-right: 0.5rem;
 }
 
 .brandGlyph {
@@ -45,15 +44,20 @@
 
 .nav {
   display: flex;
-  gap: 0.85rem;
+  align-items: stretch;
+  gap: 0.25rem;
+  align-self: stretch;
 }
 
 .navLink,
 .navLinkActive {
+  display: inline-flex;
+  align-items: center;
   color: var(--text-dim);
   text-decoration: none;
-  font-size: 0.82rem;
-  padding-bottom: 2px;
+  font-size: 0.85rem;
+  padding: 0 0.6rem;
+  border-bottom: 2px solid transparent;
   transition: color 0.15s ease;
 }
 
@@ -61,15 +65,32 @@
   color: var(--text);
 }
 
-/* Active link gets a blue→green gradient underline (border-image: only the
-   bottom edge has width, so only it paints the gradient slice). */
 .navLinkActive {
   color: var(--text);
-  border-bottom: 2px solid transparent;
-  border-image: var(--grad) 1;
+  font-weight: 500;
+  border-bottom-color: var(--blue-400);
 }
 
 /* Pushes everything after it to the right side of the bar */
 .barSpacer {
   flex: 1;
+}
+
+.themeToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-mid);
+  cursor: pointer;
+  flex: none;
+}
+
+.themeToggle:hover {
+  color: var(--text);
+  border-color: var(--blue-400);
 }

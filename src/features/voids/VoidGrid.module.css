@@ -7,18 +7,23 @@
   min-height: 0;
 }
 
-/* Toolbar above the grid */
-.toolbar {
+/* Header above the filters */
+.header {
+  padding: 0.7rem 0.75rem 0.5rem;
+  flex-shrink: 0;
+}
+
+.titleRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.35rem 0.6rem;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
-  flex-shrink: 0;
+  gap: 0.6rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .bulkSelect:disabled {
@@ -36,14 +41,43 @@
   text-overflow: ellipsis;
 }
 
+.notices {
+  padding: 0.5rem 0.75rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.idCell {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+/* Footer: selection and bulk status */
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid var(--divider);
+  flex-shrink: 0;
+}
+
+.selected {
+  font-size: 0.78rem;
+  color: var(--text-mid);
+  margin-right: auto;
+}
+
 /* M14: bulk status select + unsaved-edits badge */
 .bulkSelect {
-  background: var(--bg);
+  background: var(--bg-elev);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.15rem 0.4rem;
-  font-size: 0.76rem;
+  border-radius: 6px;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.78rem;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -53,9 +87,9 @@
   padding: 0.12em 0.5em;
   border-radius: 20px;
   font-weight: 600;
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.12);
-  border: 1px solid rgba(251, 191, 36, 0.3);
+  color: var(--warn);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -64,8 +98,8 @@
 .gridContainer {
   flex: 1;
   min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: 0 0 var(--radius) var(--radius);
+  margin-top: 0.4rem;
+  border-top: 1px solid var(--divider);
   overflow: hidden;
 }
 
@@ -103,7 +137,7 @@
   border-radius: var(--radius);
   padding: 0.5rem 0.6rem;
   min-width: 190px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow);
 }
 
 .chooserSection {

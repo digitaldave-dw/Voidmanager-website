@@ -1,0 +1,35 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.12em 0.6em 0.12em 0.5em;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--chip-fg);
+  background: color-mix(in srgb, var(--chip-sw) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--chip-sw) 38%, transparent);
+}
+
+.sm {
+  font-size: 0.72rem;
+  padding: 0.02em 0.5em 0.02em 0.42em;
+}
+
+.swatch {
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--chip-sw);
+  flex: none;
+}
+
+.label {
+  display: inline-block;
+}
+
+.label::first-letter {
+  text-transform: uppercase;
+}

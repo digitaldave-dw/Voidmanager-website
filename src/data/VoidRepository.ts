@@ -127,6 +127,39 @@ export interface CommentThread {
   comments: VoidComment[];
 }
 
+/** One recorded change of a void property (Core's Mutation table), newest first in a list. */
+export interface VoidHistoryEntry {
+  id: number;
+  /** Core's property name, e.g. StatusOfApproval. */
+  property: string;
+  valueBefore: string | null;
+  valueAfter: string | null;
+  /** ISO 8601, UTC; null when Core has no time for it. */
+  changedAt: string | null;
+  /** Email address of the user who made the change. */
+  changedBy: string | null;
+  /** Core's cause type; changes made on the web have "web". */
+  causeType: string | null;
+  /** Free text with the change, such as the reason for a rejection. */
+  cause: string | null;
+}
+
+/** A status the caller may choose now, with Core's warning when it leaves the normal flow. */
+export interface StatusOption {
+  status: ApprovalStatus;
+  warning: string | null;
+}
+
+/** One void with its history and the statuses the caller may choose. */
+export interface VoidDetail {
+  projectId: number;
+  void: VoidRow;
+  /** Newest first. */
+  history: VoidHistoryEntry[];
+  /** Empty for a closed void or a user without a project role. */
+  statusOptions: StatusOption[];
+}
+
 // ---------------------------------------------------------------------------
 // Interface
 // ---------------------------------------------------------------------------
@@ -170,4 +203,10 @@ export interface VoidRepository {
 
   /** Adds a comment as the signed-in user; throws with the server's explanation when refused. */
   addComment(voidId: number, body: string): Promise<VoidComment>;
+
+  /**
+   * One void with its history and allowed statuses. Only sources that record history have it
+   * (the API); a local .db leaves it out, and the UI then offers every status.
+   */
+  getVoidDetail?(voidId: number): Promise<VoidDetail>;
 }

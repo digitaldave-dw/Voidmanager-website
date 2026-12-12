@@ -1,6 +1,7 @@
 /* Organization and invitation pages */
 
 .page {
+  background: var(--bg-page);
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -11,7 +12,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 1.25rem 1rem 2rem;
+  padding: 1.5rem 1.25rem 2.5rem;
   width: 100%;
   max-width: 980px;
   margin: 0 auto;
@@ -29,7 +30,7 @@
 
 .title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.5rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -38,6 +39,20 @@
   margin: 0.25rem 0 0;
   font-size: 0.82rem;
   color: var(--text-dim);
+}
+
+.stats {
+  display: flex;
+  gap: 1.25rem;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.stats b {
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-right: 0.2rem;
 }
 
 .switcher {
@@ -49,11 +64,12 @@
 }
 
 .section {
-  background: var(--bg-elev);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.9rem 1rem 1rem;
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.1rem 1.1rem;
   margin-bottom: 1rem;
+  box-shadow: var(--shadow);
 }
 
 .sectionTitle {
@@ -88,6 +104,29 @@
 
 .table tr:last-child td {
   border-bottom: none;
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-elev-2));
+  color: var(--text);
+  flex: 0 0 auto;
+}
+
+.table tbody tr:hover td {
+  background: var(--glass-hover);
 }
 
 .mono {
@@ -134,7 +173,7 @@
   font: inherit;
   font-size: 0.82rem;
   padding: 0.3rem 0.75rem;
-  border-radius: var(--radius);
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-elev-2);
   color: var(--text);
@@ -147,9 +186,10 @@
 }
 
 .section .primary {
-  background: var(--green-700);
-  border-color: var(--green);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
 }
 
 .section .quiet {
@@ -158,15 +198,15 @@
 }
 
 .section .danger {
-  background: #7f1d1d;
-  border-color: #b91c1c;
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
   color: #fff;
 }
 
 .created {
-  border: 1px solid rgba(91, 196, 106, 0.45);
-  background: rgba(56, 163, 74, 0.08);
-  border-radius: var(--radius);
+  border: 1px solid var(--ok-border);
+  background: var(--ok-bg);
+  border-radius: var(--radius-lg);
   padding: 0.6rem 0.8rem;
   margin: 0.6rem 0;
   font-size: 0.84rem;
@@ -195,13 +235,13 @@
 }
 
 .ok {
-  color: var(--green-400);
-  background: rgba(56, 163, 74, 0.1);
-  border: 1px solid rgba(91, 196, 106, 0.35);
+  color: var(--ok);
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
 }
 
 .error {
-  color: #fca5a5;
-  background: rgba(185, 28, 28, 0.12);
-  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
 }
