@@ -184,3 +184,54 @@
 .chooserClose:hover {
   color: var(--text);
 }
+
+/* Column header: name, a dot while filtered, and a filter icon (on hover, or always while filtered) */
+.headerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.headerText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.headerDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.headerFilter {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  flex: 0 0 auto;
+}
+
+:global(.ag-header-cell:hover) .headerFilter,
+.headerFilter:focus-visible,
+.headerFilterOn {
+  opacity: 1;
+}
+
+.headerFilter:hover {
+  background: var(--glass-hover);
+  color: var(--text);
+}
+
+.headerFilterOn {
+  color: var(--accent);
+}

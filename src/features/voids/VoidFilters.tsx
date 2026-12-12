@@ -3,7 +3,7 @@
  * (shown as tokens, edited in a menu with a search box and counts).
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { VoidRow } from '../../data/VoidRepository';
 import { APPROVAL_STATUSES } from '../../data/schema';
 import { STATUS_KEY, STATUS_LABEL, statusVars } from '../status/status';
@@ -21,19 +21,46 @@ import {
 } from './filterState';
 import styles from './VoidFilters.module.css';
 
+/** Which menu is open: the field list ("add"), the values of one field, or none. */
+export type FilterMenu = 'add' | FilterField | null;
+
+/** Where a menu opened from a column header should appear (viewport coordinates of the header icon). */
+export interface MenuAnchor {
+  left: number;
+  bottom: number;
+}
+
 export interface VoidFiltersProps {
   rows: VoidRow[];
   value: VoidFilterState;
   onChange: (next: VoidFilterState) => void;
+  /** The open menu; the grid opens a field's menu from its column header too. */
+  menu: FilterMenu;
+  /** Set when the menu was opened from a column header, so it shows under that column. */
+  anchor?: MenuAnchor | null;
+  onMenuChange: (menu: FilterMenu) => void;
 }
+
+const MENU_WIDTH = 300;
 
 const labelOf = (field: FilterField) => FILTER_FIELDS.find((f) => f.field === field)?.label ?? field;
 
-export default function VoidFilters({ rows, value, onChange }: VoidFiltersProps) {
+export default function VoidFilters({ rows, value, onChange, menu, anchor, onMenuChange: setMenu }: VoidFiltersProps) {
   const counts = useMemo(() => statusCounts(rows, value), [rows, value]);
-  // Which menu is open: the field list ("add") or the values of one field.
-  const [menu, setMenu] = useState<'add' | FilterField | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
+
+  // A menu opened from a column header sits under that header; otherwise under the filter bar.
+  const [menuPos, setMenuPos] = useState<CSSProperties | undefined>(undefined);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!anchor || !bar) {
+      setMenuPos(undefined);
+      return;
+    }
+    const box = bar.getBoundingClientRect();
+    const maxLeft = Math.max(12, box.width - MENU_WIDTH - 12);
+    setMenuPos({ left: Math.min(Math.max(12, anchor.left - box.left - 8), maxLeft), top: anchor.bottom - box.top + 4 });
+  }, [anchor, menu]);
 
   // Close the menu on Escape or a click outside the filter bar.
   useEffect(() => {
@@ -48,7 +75,7 @@ export default function VoidFilters({ rows, value, onChange }: VoidFiltersProps)
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown);
     };
-  }, [menu]);
+  }, [menu, setMenu]);
 
   const activeFields = FILTER_FIELDS.filter(({ field }) => value.fields[field] !== undefined);
   const unusedFields = FILTER_FIELDS.filter(({ field }) => value.fields[field] === undefined);
@@ -139,7 +166,7 @@ export default function VoidFilters({ rows, value, onChange }: VoidFiltersProps)
       </div>
 
       {menu === 'add' && (
-        <div className={styles.menu} role="menu" aria-label="Add a filter">
+        <div className={styles.menu} style={menuPos} role="menu" aria-label="Add a filter">
           {unusedFields.map(({ field, label }) => (
             <button key={field} type="button" role="menuitem" className={styles.menuItem} onClick={() => setMenu(field)}>
               {label}
@@ -150,6 +177,7 @@ export default function VoidFilters({ rows, value, onChange }: VoidFiltersProps)
       {menu !== null && menu !== 'add' && (
         <FieldMenu
           key={menu}
+          style={menuPos}
           rows={rows}
           filters={value}
           field={menu}
@@ -165,12 +193,14 @@ export default function VoidFilters({ rows, value, onChange }: VoidFiltersProps)
 }
 
 function FieldMenu({
+  style,
   rows,
   filters,
   field,
   onApply,
   onCancel,
 }: {
+  style?: CSSProperties;
   rows: VoidRow[];
   filters: VoidFilterState;
   field: FilterField;
@@ -190,7 +220,7 @@ function FieldMenu({
   }, [rows, filters, field, picked]);
 
   return (
-    <div className={styles.menu} role="dialog" aria-label={`Filter by ${label}`} data-testid="filter-menu">
+    <div className={styles.menu} style={style} role="dialog" aria-label={`Filter by ${label}`} data-testid="filter-menu">
       <div className={styles.menuTitle}>{label}</div>
       <input
         type="search"

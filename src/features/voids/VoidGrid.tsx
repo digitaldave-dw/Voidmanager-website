@@ -11,7 +11,7 @@
  *  - Column visibility toggled via gridRef.current.api.applyColumnState()
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AgGridReact } from 'ag-grid-react';
 import {
   AllCommunityModule,
@@ -22,6 +22,7 @@ import {
   type GetRowIdParams,
   type GridReadyEvent,
   type ICellRendererParams,
+  type IHeaderParams,
   type IRowNode,
   type SelectionChangedEvent,
 } from 'ag-grid-community';
@@ -31,8 +32,15 @@ import { setSelection, useSelection, type SelectionRef } from '../../store/selec
 import { mergeDirty } from './statusEdit';
 import StatusChip from '../status/StatusChip';
 import { useTheme } from '../../theme/theme';
-import VoidFilters from './VoidFilters';
-import { EMPTY_FILTERS, isFiltered, matchesFilters, type VoidFilterState } from './filterState';
+import VoidFilters, { type FilterMenu, type MenuAnchor } from './VoidFilters';
+import {
+  EMPTY_FILTERS,
+  FILTER_FIELDS,
+  isFiltered,
+  matchesFilters,
+  type FilterField,
+  type VoidFilterState,
+} from './filterState';
 import styles from './VoidGrid.module.css';
 
 // Register all community modules once (safe to call multiple times).
@@ -126,6 +134,76 @@ export const COLUMN_LABELS: Record<string, string> = {
   externalId: 'External ID',
 };
 
+// ---------------------------------------------------------------------------
+// Column headers: a filter icon on hover that opens the filter bar's menu for that column,
+// and a dot after the name while the column is filtered. Filtering lives in the filter bar only.
+// ---------------------------------------------------------------------------
+
+interface HeaderFilterApi {
+  filters: VoidFilterState;
+  open: (field: FilterField, anchor: MenuAnchor) => void;
+}
+
+const HeaderFilterContext = createContext<HeaderFilterApi | null>(null);
+
+const FILTERABLE = new Set<string>(FILTER_FIELDS.map((f) => f.field));
+
+function FilterHeader(props: IHeaderParams<VoidRow>) {
+  const api = useContext(HeaderFilterContext);
+  const colId = props.column.getColId();
+  const field = FILTERABLE.has(colId) ? (colId as FilterField) : null;
+  const active =
+    colId === 'status'
+      ? (api?.filters.statuses.length ?? 0) > 0
+      : field !== null && api?.filters.fields[field] !== undefined;
+
+  // AG Grid sorts on a click anywhere in the header label, so the icon handles its own native
+  // events and stops them before they reach the header (React's handlers run too late for that).
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const openRef = useRef(api?.open);
+  openRef.current = api?.open;
+  useEffect(() => {
+    const button = buttonRef.current;
+    if (!button || !field) return;
+    const stop = (e: Event) => e.stopPropagation();
+    const click = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const r = button.getBoundingClientRect();
+      openRef.current?.(field, { left: r.left, bottom: r.bottom });
+    };
+    button.addEventListener('pointerdown', stop);
+    button.addEventListener('mousedown', stop);
+    button.addEventListener('click', click);
+    return () => {
+      button.removeEventListener('pointerdown', stop);
+      button.removeEventListener('mousedown', stop);
+      button.removeEventListener('click', click);
+    };
+  }, [field]);
+
+  return (
+    <span className={styles.headerLabel}>
+      <span className={styles.headerText}>{props.displayName}</span>
+      {active && <span className={styles.headerDot} title="Filtered" data-testid="header-filter-dot" />}
+      {field && (
+        <button
+          ref={buttonRef}
+          type="button"
+          className={active ? `${styles.headerFilter} ${styles.headerFilterOn}` : styles.headerFilter}
+          aria-label={`Filter by ${props.displayName}`}
+          title={`Filter by ${props.displayName}`}
+          data-testid={`header-filter-${field}`}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4z" fill="currentColor" />
+          </svg>
+        </button>
+      )}
+    </span>
+  );
+}
+
 function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
   return [
     {
@@ -133,8 +211,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       headerName: 'ID',
       field: 'id',
       width: 92,
-      filter: 'agNumberColumnFilter',
-      floatingFilter: true,
       sortable: true,
       cellClass: styles.idCell,
     },
@@ -144,8 +220,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       field: 'sequenceName',
       valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
       width: 90,
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -155,8 +229,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       width: 70,
       valueFormatter: ({ value }: { value: 'circle' | 'rectangle' }) =>
         value === 'circle' ? '○ circle' : '▭ rect',
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -171,8 +243,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       cellEditorParams: { values: [...APPROVAL_STATUSES] },
       // Shown as a chip in the 3D colour of the status.
       cellRenderer: StatusCell,
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -181,8 +251,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       field: 'assignedTo',
       valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
       width: 180,
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -196,8 +264,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
         const m = (elevation / 1000).toFixed(3);
         return `${name} (${elevation >= 0 ? '+' : ''}${m} m)`;
       },
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -206,8 +272,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       field: 'host',
       valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
       width: 180,
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -228,8 +292,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
           return '—';
         }
       },
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -241,8 +303,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
         const t = data.thicknessMm;
         return isFinite(t) && t <= MAX_SIZE_MM ? `${t} mm` : '—';
       },
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -250,8 +310,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       headerName: 'Location X',
       width: 110,
       valueGetter: ({ data }: { data?: VoidRow }) => guardCoord(data?.location?.x),
-      filter: 'agNumberColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -259,8 +317,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       headerName: 'Location Y',
       width: 110,
       valueGetter: ({ data }: { data?: VoidRow }) => guardCoord(data?.location?.y),
-      filter: 'agNumberColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -268,8 +324,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       headerName: 'Location Z',
       width: 110,
       valueGetter: ({ data }: { data?: VoidRow }) => guardCoord(data?.location?.z),
-      filter: 'agNumberColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
     {
@@ -279,8 +333,6 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
       width: 220,
       hide: true,
-      filter: 'agTextColumnFilter',
-      floatingFilter: true,
       sortable: true,
     },
   ];
@@ -406,7 +458,14 @@ export default function VoidGrid({
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
   const theme = useTheme();
   const columnDefs = useMemo(
-    () => buildColumnDefs(canEditStatus).map((c) => ({ ...c, hide: HIDDEN_BY_DEFAULT.has(c.colId ?? '') })),
+    () =>
+      buildColumnDefs(canEditStatus).map((c) => ({
+        ...c,
+        hide: HIDDEN_BY_DEFAULT.has(c.colId ?? ''),
+        ...(FILTERABLE.has(c.colId ?? '') || c.colId === 'status'
+          ? { headerComponentParams: { innerHeaderComponent: FilterHeader } }
+          : {}),
+      })),
     [canEditStatus],
   );
   const summary = useMemo(() => buildSummary(rows), [rows]);
@@ -414,6 +473,22 @@ export default function VoidGrid({
   // Filters of the list (search, status chips, field values), applied as AG Grid's external filter
   // so selection and sorting keep working on the full set of rows.
   const [filters, setFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
+  const [filterMenu, setFilterMenu] = useState<FilterMenu>(null);
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
+  const changeFilterMenu = useCallback((menu: FilterMenu) => {
+    setFilterMenu(menu);
+    if (menu === null || menu === 'add') setMenuAnchor(null);
+  }, []);
+  const headerFilterApi = useMemo<HeaderFilterApi>(
+    () => ({
+      filters,
+      open: (field, anchor) => {
+        setMenuAnchor(anchor);
+        setFilterMenu(field);
+      },
+    }),
+    [filters],
+  );
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
   const [shown, setShown] = useState(rows.length);
@@ -577,30 +652,39 @@ export default function VoidGrid({
           />
         </div>
       </div>
-      <VoidFilters rows={rows} value={filters} onChange={setFilters} />
+      <VoidFilters
+        rows={rows}
+        value={filters}
+        onChange={setFilters}
+        menu={filterMenu}
+        anchor={menuAnchor}
+        onMenuChange={changeFilterMenu}
+      />
 
       {notices && <div className={styles.notices}>{notices}</div>}
 
       {/* AG Grid */}
       <div className={styles.gridContainer}>
-        <AgGridReact<VoidRow>
-          ref={gridRef}
-          theme={theme === 'light' ? lightTheme : darkTheme}
-          rowData={rows}
-          loading={loading}
-          columnDefs={columnDefs}
-          defaultColDef={defaultColDef}
-          rowSelection={rowSelection}
-          getRowId={(p: GetRowIdParams<VoidRow>) => String(p.data.id)}
-          onGridReady={onGridReady}
-          onSelectionChanged={onSelectionChanged}
-          onCellValueChanged={onCellValueChanged}
-          isExternalFilterPresent={isExternalFilterPresent}
-          doesExternalFilterPass={doesExternalFilterPass}
-          onModelUpdated={updateShown}
-          suppressCellFocus={false}
-          animateRows={false}
-        />
+        <HeaderFilterContext.Provider value={headerFilterApi}>
+          <AgGridReact<VoidRow>
+            ref={gridRef}
+            theme={theme === 'light' ? lightTheme : darkTheme}
+            rowData={rows}
+            loading={loading}
+            columnDefs={columnDefs}
+            defaultColDef={defaultColDef}
+            rowSelection={rowSelection}
+            getRowId={(p: GetRowIdParams<VoidRow>) => String(p.data.id)}
+            onGridReady={onGridReady}
+            onSelectionChanged={onSelectionChanged}
+            onCellValueChanged={onCellValueChanged}
+            isExternalFilterPresent={isExternalFilterPresent}
+            doesExternalFilterPass={doesExternalFilterPass}
+            onModelUpdated={updateShown}
+            suppressCellFocus={false}
+            animateRows={false}
+          />
+        </HeaderFilterContext.Provider>
       </div>
 
       {/* Footer: what is selected, and the status for all of it */}
