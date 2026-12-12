@@ -112,7 +112,7 @@ const lightTheme = themeQuartz.withParams({
 
 /** Status cell: a chip whose text is the stored value (so the cell reads the same as before). */
 function StatusCell({ value }: ICellRendererParams<VoidRow, ApprovalStatus>) {
-  return value ? <StatusChip status={value} size="sm" /> : null;
+  return value ? <StatusChip status={value} size="sm" short /> : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +265,7 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       colId: 'status',
       headerName: 'Status',
       field: 'status',
-      width: 172,
+      width: 136,
       // M14: the ONLY inline-editable column — a fixed-value select dropdown.
       // Off when nothing can save the change (read-only source).
       editable: canEditStatus,
