@@ -37,7 +37,7 @@ type ViewerStatus =
   | { tag: 'idle' }
   | { tag: 'initializing' }
   | { tag: 'ready' }
-  | { tag: 'loading'; percent: number; step?: string; label?: string }
+  | { tag: 'loading'; percent: number; step?: string; label?: string; indeterminate?: boolean }
   | { tag: 'loaded'; model: LoadedModel }
   | { tag: 'error'; message: string };
 
@@ -388,8 +388,8 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
 
       setStatus({ tag: 'loading', percent: 0, step });
       try {
-        const model = await ctrl.loadIfc(bytes, name, ({ percent }) => {
-          setStatus({ tag: 'loading', percent, step });
+        const model = await ctrl.loadIfc(bytes, name, ({ percent, phase, indeterminate }) => {
+          setStatus({ tag: 'loading', percent, step, label: phase, indeterminate });
         });
         loadedNamesRef.current.add(name);
         setStatus({ tag: 'loaded', model });
@@ -439,8 +439,10 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
       // Load one after another, not in parallel: the first model fixes the shared coordinate
       // offset that every later model (and the void meshes) is aligned to.
       for (const [i, file] of files.entries()) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
         const step = files.length > 1 ? `${i + 1}/${files.length}` : undefined;
+        // Reading a large file takes a while; without this the status says "Loaded" in between files.
+        setStatus({ tag: 'loading', percent: 0, step, label: 'Reading file', indeterminate: true });
+        const bytes = new Uint8Array(await file.arrayBuffer());
         if (!(await handleFileBytes(bytes, file.name.replace(/\.ifc$/i, ''), step))) break;
       }
       // Reset input so the same files can be re-loaded
@@ -466,7 +468,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         case 'ready':
           return 'Ready — load an IFC file';
         case 'loading':
-          return `${status.label ?? 'Loading IFC'}${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`;
+          return `${status.label ?? 'Loading IFC'}${status.step ? ` ${status.step}` : ''}…${status.indeterminate ? '' : ` ${status.percent.toFixed(0)}%`}`;
         case 'loaded':
           return `Loaded ${status.model.elementCount} elements`;
         case 'error':
@@ -488,8 +490,8 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
           {status.tag === 'loading' && (
             <div className={styles.loadingBar} aria-hidden="true">
               <div
-                className={`${styles.loadingBarFill}${status.percent === 0 ? ` ${styles.loadingBarIndeterminate}` : ''}`}
-                style={status.percent > 0 ? { width: `${status.percent}%` } : undefined}
+                className={`${styles.loadingBarFill}${status.percent === 0 || status.indeterminate ? ` ${styles.loadingBarIndeterminate}` : ''}`}
+                style={status.percent > 0 && !status.indeterminate ? { width: `${status.percent}%` } : undefined}
               />
             </div>
           )}
@@ -512,7 +514,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
               title="Load one or more local .ifc files into the 3D viewer (select several to federate them)"
             >
               {status.tag === 'loading'
-                ? `Loading${status.step ? ` ${status.step}` : ''}… ${status.percent.toFixed(0)}%`
+                ? `Loading${status.step ? ` ${status.step}` : ''}…${status.indeterminate ? '' : ` ${status.percent.toFixed(0)}%`}`
                 : 'Load IFC'}
             </button>
 

@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import * as OBC from '@thatopen/components';
 import type { VoidRow } from '../../data/VoidRepository';
 import { buildVoidMeshes, setVoidHighlight, setVoidsXray } from './voidMeshes';
-import { sphereFromBox, unionBoxes } from './boxUtils';
+import { boxesNear, sphereFromBox, unionBoxes } from './boxUtils';
 import {
   chooseNearestHit,
   nearestPickable,
@@ -44,6 +44,29 @@ export interface LoadedModel {
 export interface LoadProgress {
   /** 0–100 */
   percent: number;
+  /** What the converter is doing, for the status text. */
+  phase?: string;
+  /** True for a step that reports no progress of its own, so `percent` means nothing. */
+  indeterminate?: boolean;
+}
+
+/**
+ * The IFC converter's steps as the status text names them. It reports `conversion` at 0 (start) and 1 (finish);
+ * after the finish the 3D view is still being built, which reports no progress of its own.
+ */
+function loadPhase(data?: { process?: string; state?: string }): string | undefined {
+  switch (data?.process) {
+    case 'conversion':
+      return data.state === 'finish' ? 'Building the 3D view' : 'Opening the IFC';
+    case 'geometries':
+      return 'Reading geometry';
+    case 'attributes':
+      return 'Reading properties';
+    case 'relations':
+      return 'Reading relations';
+    default:
+      return undefined;
+  }
 }
 
 export interface WorldController {
@@ -388,15 +411,23 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     // coordinate: true — OBC Coordinator aligns all models to the same reference
     // frame (offsets computed from the first model are reused for every subsequent
     // model). Required for federated IFC files from the same project to overlay.
+    const started = performance.now();
+    const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
     const model = await ifcLoader.load(bytes, true, name, {
       instanceCallback: addMissingElementClasses,
       processData: {
-        progressCallback: (percent: number) => {
-          onProgress?.({ percent });
+        // The converter reports a fraction (0–1), not a percentage.
+        progressCallback: (progress: number, data?: { process?: string; state?: string }) => {
+          onProgress?.({
+            percent: Math.min(100, Math.max(0, progress * 100)),
+            phase: loadPhase(data),
+            indeterminate: data?.process === 'conversion' && data.state === 'finish',
+          });
         },
       },
     });
 
+    console.debug(`[world] ${name}: converted and in the scene after ${seconds()} s`);
     const modelId = model.modelId ?? name;
     loadedModels.set(modelId, name);
     nonPickableIds.delete(modelId);
@@ -436,7 +467,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     try {
       ifcIndex = await buildIfcIndex(model);
       voidMatchModelId = modelId;
-      console.debug('[world] IfcIndex built:', ifcIndex.byGlobalId.size, 'globalIds,', ifcIndex.byElementId.size, 'elementIds');
+      console.debug(`[world] IfcIndex built after ${seconds()} s:`, ifcIndex.byGlobalId.size, 'globalIds,', ifcIndex.byElementId.size, 'elementIds');
     } catch (e) {
       console.warn('[world] buildIfcIndex failed:', e);
       ifcIndex = null;
@@ -691,24 +722,27 @@ export async function createWorldController(container: HTMLDivElement): Promise<
   }
 
   async function zoomToFit(): Promise<void> {
-    const boxes: THREE.Box3[] = [];
     // All loaded fragment models.
+    let modelBox = new THREE.Box3().makeEmpty();
     try {
       boxer.list.clear();
       boxer.addFromModels();
-      const b = boxer.get();
+      modelBox = boxer.get().clone();
       boxer.list.clear();
-      if (!b.isEmpty()) boxes.push(b.clone());
     } catch (e) {
       console.warn('[world] zoomToFit addFromModels failed:', e);
     }
-    // The void group.
+    // The voids, leaving out any far away from the models (another coordinate system).
+    let voidBoxes: THREE.Box3[] = [];
     if (voidGroup && voidMeshMap.size > 0) {
       voidGroup.updateMatrixWorld(true);
-      const vb = new THREE.Box3().setFromObject(voidGroup);
-      if (!vb.isEmpty()) boxes.push(vb);
+      const all = [...voidMeshMap.values()].map((m) => new THREE.Box3().setFromObject(m));
+      voidBoxes = boxesNear(all, modelBox);
+      if (voidBoxes.length < all.length) {
+        console.info(`[world] zoomToFit left out ${all.length - voidBoxes.length} void(s) far from the loaded models`);
+      }
     }
-    const sphere = sphereFromBox(unionBoxes(boxes));
+    const sphere = sphereFromBox(unionBoxes([modelBox, ...voidBoxes]));
     if (!sphere) return;
     try {
       await world.camera.controls.fitToSphere(sphere, true);

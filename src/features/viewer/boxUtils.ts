@@ -45,3 +45,16 @@ export function sphereFromBox(box: THREE.Box3, minRadius = 0.5): THREE.Sphere | 
 
   return sphere;
 }
+
+/**
+ * The boxes that lie near `reference`: inside it grown by the larger of `minMargin` and its own size.
+ * Zoom to Fit uses this to leave out voids in another coordinate system (e.g. a sample void at the origin
+ * next to a model in national grid coordinates), which would otherwise shrink the model to nothing.
+ * Returns all boxes when `reference` is empty.
+ */
+export function boxesNear(boxes: THREE.Box3[], reference: THREE.Box3, minMargin = 100): THREE.Box3[] {
+  if (reference.isEmpty()) return boxes.filter((b) => !b.isEmpty());
+  const margin = Math.max(minMargin, reference.getSize(new THREE.Vector3()).length());
+  const area = reference.clone().expandByScalar(margin);
+  return boxes.filter((b) => !b.isEmpty() && area.intersectsBox(b));
+}

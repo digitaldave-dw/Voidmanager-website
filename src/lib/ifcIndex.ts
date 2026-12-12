@@ -88,12 +88,12 @@ export function resolveVoidToElement(voidRow: VoidRow, index: IfcIndex): number 
 
 /**
  * Build an IfcIndex from a loaded fragments model by reading each element's
- * GlobalId and Tag attributes.
+ * GlobalId and Tag.
  *
  * Uses the @thatopen/fragments v3.x API:
  *   - `model.getLocalIds()` to enumerate all element localIds.
- *   - `model.getItemsData(localIds, { attributes: ["GlobalId", "Tag"] })`
- *     to retrieve attributes in batches.
+ *   - `model.getGuidsByLocalIds(localIds)` for the GlobalIds, in one call.
+ *   - `model.getItemsData(localIds, { attributes: ["Tag"] })` in batches for the Tags.
  *
  * The builder is intentionally lenient: if an element is missing GlobalId or
  * Tag it is simply skipped.  On the MEP fixture the index will be populated
@@ -123,14 +123,25 @@ export async function buildIfcIndex(
 
   if (localIds.length === 0) return index;
 
-  // Batch the attribute reads to avoid huge single requests.
-  const BATCH_SIZE = 500;
+  // GlobalIds are stored apart from the attributes, so read them in one call.
+  try {
+    const guids = await model.getGuidsByLocalIds(localIds);
+    guids.forEach((guid, k) => {
+      if (guid) index.byGlobalId.set(guid, localIds[k]);
+    });
+  } catch (e) {
+    console.warn('[ifcIndex] getGuidsByLocalIds() failed:', e);
+  }
+
+  // Tags in large batches without relations: each batch is a round trip to the fragments worker.
+  const BATCH_SIZE = 10000;
   for (let i = 0; i < localIds.length; i += BATCH_SIZE) {
     const batch = localIds.slice(i, i + BATCH_SIZE);
     try {
       const data = await model.getItemsData(batch, {
         attributesDefault: false,
-        attributes: ['GlobalId', 'Tag'],
+        attributes: ['Tag'],
+        relationsDefault: { attributes: false, relations: false },
       });
 
       for (let j = 0; j < batch.length; j++) {
@@ -144,12 +155,6 @@ export async function buildIfcIndex(
           if (!entry || Array.isArray(entry)) return undefined;
           return (entry as FragsItemAttribute).value;
         };
-
-        // GlobalId → byGlobalId
-        const globalId = getAttr('GlobalId');
-        if (typeof globalId === 'string' && globalId.length > 0) {
-          index.byGlobalId.set(globalId, localId);
-        }
 
         // Tag → byElementId (Revit exports Tag = ElementId as integer string)
         const tag = getAttr('Tag');
@@ -197,8 +202,13 @@ export interface FragsItemData {
  */
 export interface FragmentsModelLike {
   getLocalIds(): Promise<number[]>;
+  getGuidsByLocalIds(localIds: number[]): Promise<(string | null)[]>;
   getItemsData(
     localIds: number[],
-    opts: { attributesDefault: boolean; attributes: string[] },
+    opts: {
+      attributesDefault: boolean;
+      attributes: string[];
+      relationsDefault: { attributes: boolean; relations: boolean };
+    },
   ): Promise<FragsItemData[]>;
 }

@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { unionBoxes, sphereFromBox } from './boxUtils';
+import { boxesNear, unionBoxes, sphereFromBox } from './boxUtils';
 
 describe('unionBoxes', () => {
   it('should union two disjoint boxes into their combined min/max', () => {
@@ -125,5 +125,29 @@ describe('sphereFromBox', () => {
     expect(sphere).not.toBeNull();
     // Large box should have radius > minRadius
     expect(sphere!.radius).toBeGreaterThan(minRadius);
+  });
+});
+
+describe('boxesNear', () => {
+  const box = (x: number, y: number, z: number, size = 1) =>
+    new THREE.Box3(new THREE.Vector3(x, y, z), new THREE.Vector3(x + size, y + size, z + size));
+  const model = box(0, 0, 0, 60);
+
+  it('keeps voids inside or close to the model', () => {
+    const inside = box(10, 10, 10);
+    const justOutside = box(90, 0, 0);
+    expect(boxesNear([inside, justOutside], model)).toEqual([inside, justOutside]);
+  });
+
+  it('leaves out a void in another coordinate system', () => {
+    const inside = box(10, 10, 10);
+    const farAway = box(-3_458_000, -90, 5_485_000);
+    expect(boxesNear([inside, farAway], model)).toEqual([inside]);
+  });
+
+  it('keeps every non-empty void when no model is loaded', () => {
+    const a = box(0, 0, 0);
+    const b = box(-3_458_000, 0, 0);
+    expect(boxesNear([a, new THREE.Box3().makeEmpty(), b], new THREE.Box3().makeEmpty())).toEqual([a, b]);
   });
 });
