@@ -1,0 +1,98 @@
+/* Floats over the bottom right of the 3D canvas, above the status line */
+.legend {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 2.5rem;
+  z-index: 7;
+  min-width: 11.5rem;
+  padding: 0.35rem 0.4rem 0.4rem;
+  background: var(--glass);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  font-size: 0.78rem;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title,
+.clear {
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0.1rem 0.25rem;
+  border-radius: 4px;
+}
+
+.title {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.clear {
+  font-size: 0.72rem;
+  color: var(--link);
+}
+
+.title:hover,
+.clear:hover {
+  background: var(--glass-hover);
+}
+
+.list {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 0.16rem 0.3rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.item:hover {
+  background: var(--glass-hover);
+}
+
+.itemOn {
+  border-color: var(--blue);
+}
+
+.itemDim {
+  opacity: 0.45;
+}
+
+.icon {
+  flex: none;
+}
+
+.label {
+  flex: 1;
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}

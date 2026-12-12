@@ -22,6 +22,15 @@ import { saveConfig, getMostRecent } from '../features/config/configStore';
 import { clear as clearSelection, setSelection, useSelection } from '../store/selectionStore';
 import VoidPanel from '../features/voids/VoidPanel';
 import VoidDetailView from '../features/voids/VoidDetailView';
+import StatusLegend from '../features/viewer/StatusLegend';
+import {
+  EMPTY_FILTERS,
+  isFiltered,
+  matchesFilters,
+  statusCounts,
+  toggleStatus,
+  type VoidFilterState,
+} from '../features/voids/filterState';
 import styles from './Viewer.module.css';
 
 /** Why status editing is off when the data source is read-only. */
@@ -56,8 +65,10 @@ const API_URL: string | undefined = import.meta.env.VITE_API_URL || undefined;
 
 type ViewerPhase =
   | { tag: 'needsDb' }
-  | { tag: 'loading' }
+  | { tag: 'loading'; label: string }
   | { tag: 'ready'; repo: VoidRepository; canWriteBack: boolean };
+
+const SPLIT_DEFAULT = { width: 460, height: 340 };
 
 // ---------------------------------------------------------------------------
 // Viewer component
@@ -167,6 +178,26 @@ export default function Viewer() {
     [voids, dirtyStatuses],
   );
 
+  // The list filters, shared with the 3D view: filtered-out voids are hidden there too, and the
+  // status legend over the 3D view toggles the same status filter as the chips above the list.
+  const [filters, setFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
+  const legendCounts = useMemo(() => statusCounts(effectiveVoids, filters), [effectiveVoids, filters]);
+  const hiddenVoidIds = useMemo(() => {
+    if (!isFiltered(filters)) return null;
+    return new Set(effectiveVoids.filter((v) => !matchesFilters(v, filters)).map((v) => v.id));
+  }, [effectiveVoids, filters]);
+
+  // The list's order (after filter and sort), so the panel can step to the previous or next void.
+  const [listOrder, setListOrder] = useState<number[]>([]);
+  const stepVoid = useCallback(
+    (id: number, delta: 1 | -1) => {
+      const i = listOrder.indexOf(id);
+      const next = i < 0 ? undefined : listOrder[i + delta];
+      if (next !== undefined) setSelection([{ kind: 'void', voidId: next }], 'api');
+    },
+    [listOrder],
+  );
+
   // Inline error banner for DB-load failures (replaces alert())
   const [dbError, setDbError] = useState<string | null>(null);
 
@@ -197,7 +228,7 @@ export default function Viewer() {
   const shellRef = useRef<HTMLDivElement>(null);
   const [listWidth, setListWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('vm.listWidth'));
-    return Number.isFinite(saved) && saved >= 300 ? saved : 460;
+    return Number.isFinite(saved) && saved >= 300 ? saved : SPLIT_DEFAULT.width;
   });
 
   // Where the void list is docked: beside the 3D view (left) or under it (bottom).
@@ -207,7 +238,7 @@ export default function Viewer() {
   // Height of the list when docked at the bottom.
   const [listHeight, setListHeight] = useState<number>(() => {
     const saved = Number(localStorage.getItem('vm.listHeight'));
-    return Number.isFinite(saved) && saved >= 200 ? saved : 340;
+    return Number.isFinite(saved) && saved >= 200 ? saved : SPLIT_DEFAULT.height;
   });
 
   useEffect(() => {
@@ -334,7 +365,7 @@ export default function Viewer() {
   // DB loaded callback (from DbLoader)
   // -------------------------------------------------------------------------
   const handleDbLoaded = useCallback(async (bytes: Uint8Array, wb: boolean, name?: string) => {
-    setPhase({ tag: 'loading' });
+    setPhase({ tag: 'loading', label: 'Opening database…' });
     setCanWriteBack(wb);
     // M6: retain bytes + name for config save
     dbBytesRef.current = bytes;
@@ -360,7 +391,7 @@ export default function Viewer() {
   // Connect to the Void Manager web API instead of a .db
   // -------------------------------------------------------------------------
   async function handleApiConnect(url: string, project: string | null = null) {
-    setPhase({ tag: 'loading' });
+    setPhase({ tag: 'loading', label: 'Connecting to Void Manager…' });
     setCanWriteBack(false);
     dbBytesRef.current = null;
     try {
@@ -394,7 +425,7 @@ export default function Viewer() {
       }
 
       // Restore DB
-      setPhase({ tag: 'loading' });
+      setPhase({ tag: 'loading', label: 'Opening database…' });
       dbBytesRef.current = cfg.dbBytes;
       dbNameRef.current = cfg.name;
       const repo = await createLocalRepository(cfg.dbBytes);
@@ -449,7 +480,17 @@ export default function Viewer() {
   // -------------------------------------------------------------------------
   // Project selector change
   // -------------------------------------------------------------------------
+  /** True when there are no unsaved status changes, or the user agrees to drop them. */
+  function confirmDiscard(): boolean {
+    const n = dirtyStatuses.size;
+    if (n === 0) return true;
+    return window.confirm(
+      `${n} status ${n === 1 ? 'change is' : 'changes are'} not saved and will be lost. Continue?`,
+    );
+  }
+
   async function handleProjectChange(name: string) {
+    if (!confirmDiscard()) return;
     // Empty string means "All projects" (no filter).
     const project = name === '' ? null : name;
     setSelectedProject(project);
@@ -464,6 +505,7 @@ export default function Viewer() {
   // Include-closed toggle
   // -------------------------------------------------------------------------
   async function handleIncludeClosedChange(v: boolean) {
+    if (!confirmDiscard()) return;
     setIncludeClosed(v);
     if (phase.tag === 'ready') {
       await loadVoids(phase.repo, selectedProject, v);
@@ -530,7 +572,7 @@ export default function Viewer() {
         <TopBar />
         <div className={styles.loadingOverlay}>
           <span className={styles.spinner} aria-hidden="true" />
-          <p className={styles.loadingLabel}>Opening database…</p>
+          <p className={styles.loadingLabel}>{phase.label}</p>
         </div>
       </div>
     );
@@ -698,6 +740,9 @@ export default function Viewer() {
               notices={notices}
               headerActions={<DockToggle dock={listDock} onChange={setListDock} />}
               wide={listDock === 'bottom'}
+              filters={filters}
+              onFiltersChange={setFilters}
+              onOrderChange={setListOrder}
             />
           )}
         </div>
@@ -709,7 +754,12 @@ export default function Viewer() {
           aria-orientation={listDock === 'bottom' ? 'horizontal' : 'vertical'}
           aria-label="Resize the void list and the 3D view"
           data-testid="split-divider"
+          title="Drag to resize; double-click to reset"
           onPointerDown={startSplitDrag}
+          onDoubleClick={() => {
+            if (listDock === 'bottom') setListHeight(SPLIT_DEFAULT.height);
+            else setListWidth(SPLIT_DEFAULT.width);
+          }}
         />
 
         {/* 3D view with the selected void in its side panel */}
@@ -717,6 +767,17 @@ export default function Viewer() {
           <ThreeDViewer
             ref={viewerRef}
             voids={effectiveVoids}
+            hiddenVoidIds={hiddenVoidIds}
+            overlay={
+              effectiveVoids.length > 0 ? (
+                <StatusLegend
+                  counts={legendCounts}
+                  active={filters.statuses}
+                  onToggle={(st) => setFilters((f) => toggleStatus(f, st))}
+                  onClear={() => setFilters((f) => ({ ...f, statuses: [] }))}
+                />
+              ) : undefined
+            }
             inspector={
               <VoidPanel
                 repo={repo}
@@ -726,6 +787,11 @@ export default function Viewer() {
                 readOnlyReason={READ_ONLY_REASON}
                 onStatusChange={handleStatusChange}
                 onOpenDetail={repo.getVoidDetail ? setDetailId : undefined}
+                onStep={stepVoid}
+                stepPosition={(id) => {
+                  const i = listOrder.indexOf(id);
+                  return i < 0 ? null : { index: i, total: listOrder.length };
+                }}
               />
             }
             forma={

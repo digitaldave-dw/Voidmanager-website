@@ -81,6 +81,10 @@ export interface ThreeDViewerProps {
    * panel above the model tree.
    */
   inspector?: ReactNode;
+  /** Shown over the canvas, bottom right: the status legend. */
+  overlay?: ReactNode;
+  /** Voids left out by the list's filters: hidden in 3D. Null or empty: all shown. */
+  hiddenVoidIds?: ReadonlySet<number> | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -88,7 +92,7 @@ export interface ThreeDViewerProps {
 // ---------------------------------------------------------------------------
 
 const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
-  function ThreeDViewer({ voids = [], forma, inspector }, ref) {
+  function ThreeDViewer({ voids = [], forma, inspector, overlay, hiddenVoidIds = null }, ref) {
     // Unified selection store (any source: grid / viewer / browser).
     const selection = useSelection();
 
@@ -234,6 +238,12 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
       })();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [voids, worldReady]);
+
+    // Voids filtered out of the list are hidden in 3D too (after setVoids, which rebuilds them).
+    useEffect(() => {
+      if (!worldReady) return;
+      controllerRef.current?.setHiddenVoids(hiddenVoidIds ?? new Set());
+    }, [hiddenVoidIds, voidMeshCount, voids, worldReady]);
 
     // -------------------------------------------------------------------------
     // Sync the unified selection → world highlight (handles voids + elements)
@@ -466,7 +476,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         case 'initializing':
           return 'Initializing 3D viewer…';
         case 'ready':
-          return 'Ready — load an IFC file';
+          return 'Ready · no IFC model loaded';
         case 'loading':
           return `${status.label ?? 'Loading IFC'}${status.step ? ` ${status.step}` : ''}…${status.indeterminate ? '' : ` ${status.percent.toFixed(0)}%`}`;
         case 'loaded':
@@ -503,33 +513,31 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
             onClick={(e) => void handleCanvasClick(e)}
           />
 
-          {/* Toolbar floats over the canvas column */}
-          <div className={styles.toolbar}>
-            {/* Load IFC button */}
-            <button
-              type="button"
-              className={styles.loadBtn}
-              onClick={handleLoadButtonClick}
-              disabled={isLoading || !canLoad}
-              title="Load one or more local .ifc files into the 3D viewer (select several to federate them)"
-            >
-              {status.tag === 'loading'
-                ? `Loading${status.step ? ` ${status.step}` : ''}…${status.indeterminate ? '' : ` ${status.percent.toFixed(0)}%`}`
-                : 'Load IFC'}
-            </button>
-
-            {forma && (
+          {/* Toolbar floats over the canvas column: load · camera · X-ray · section (one line at 1366 px) */}
+          <div className={styles.toolbar} role="toolbar" aria-label="3D view">
+            <div className={styles.group}>
               <button
                 type="button"
                 className={styles.loadBtn}
-                onClick={() => setFormaOpen(true)}
+                onClick={handleLoadButtonClick}
                 disabled={isLoading || !canLoad}
-                data-testid="forma-open"
-                title="Open IFC models from your Forma (Autodesk Docs) projects; signs in with Autodesk"
+                title="Load one or more local .ifc files into the 3D viewer (select several to federate them)"
               >
-                From Forma…
+                {status.tag === 'loading' ? 'Loading…' : 'Load IFC'}
               </button>
-            )}
+              {forma && (
+                <button
+                  type="button"
+                  className={styles.loadBtn}
+                  onClick={() => setFormaOpen(true)}
+                  disabled={isLoading || !canLoad}
+                  data-testid="forma-open"
+                  title="Open IFC models from your Forma (Autodesk Docs) projects; signs in with Autodesk"
+                >
+                  Forma…
+                </button>
+              )}
+            </div>
 
             {/* Visible, reachable file input for Playwright E2E + non-button access */}
             <input
@@ -544,64 +552,79 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
             />
 
             {/* Camera framing */}
-            <button
-              type="button"
-              className={styles.loadBtn}
-              onClick={handleZoomToSelection}
-              disabled={selection.refs.length === 0}
-              data-testid="zoom-to-selection"
-              title="Zoom the camera to fit the current selection"
-            >
-              Zoom to
-            </button>
-            <button
-              type="button"
-              className={styles.loadBtn}
-              onClick={handleZoomToFit}
-              data-testid="zoom-to-fit"
-              title="Zoom the camera to fit all visible objects"
-            >
-              Zoom to Fit
-            </button>
+            <div className={styles.group}>
+              <button
+                type="button"
+                className={styles.loadBtn}
+                onClick={handleZoomToSelection}
+                disabled={selection.refs.length === 0}
+                data-testid="zoom-to-selection"
+                title="Fit the camera to the selection"
+              >
+                Fit selection
+              </button>
+              <button
+                type="button"
+                className={styles.loadBtn}
+                onClick={handleZoomToFit}
+                data-testid="zoom-to-fit"
+                title="Fit the camera to everything that is shown"
+              >
+                Fit all
+              </button>
+            </div>
 
-            <button
-              type="button"
-              className={`${styles.loadBtn} ${voidXray ? styles.toggleOn : ''}`}
-              onClick={() => setVoidXray((on) => !on)}
-              aria-pressed={voidXray}
-              data-testid="void-xray"
-              title="X-ray: show voids through the model instead of hidden inside their slabs and walls"
-            >
-              X-ray voids
-            </button>
-
-            {/* Section plane */}
-            <button
-              type="button"
-              className={styles.loadBtn}
-              onClick={handleSection}
-              disabled={selectedVoidIds.length === 0}
-              data-testid="section-plane"
-              title="Clip to a horizontal plane at the top of the selected voids"
-            >
-              Section
-            </button>
-            <button
-              type="button"
-              className={styles.loadBtn}
-              onClick={handleClearSection}
-              disabled={!sectionActive}
-              data-testid="clear-section-plane"
-              title="Remove the active section plane"
-            >
-              Clear Section
-            </button>
-
+            <div className={styles.group}>
+              <button
+                type="button"
+                className={`${styles.loadBtn} ${voidXray ? styles.toggleOn : ''}`}
+                onClick={() => setVoidXray((on) => !on)}
+                aria-pressed={voidXray}
+                data-testid="void-xray"
+                title="X-ray: show voids through the model instead of hidden inside their slabs and walls"
+              >
+                X-ray
+              </button>
+              {/* Section plane: one toggle; on clips at the top of the selected voids, off removes it */}
+              <button
+                type="button"
+                className={`${styles.loadBtn} ${sectionActive ? styles.toggleOn : ''}`}
+                onClick={sectionActive ? handleClearSection : handleSection}
+                disabled={!sectionActive && selectedVoidIds.length === 0}
+                aria-pressed={sectionActive}
+                data-testid="section-plane"
+                title={
+                  sectionActive
+                    ? 'Remove the section plane'
+                    : 'Clip to a horizontal plane at the top of the selected voids'
+                }
+              >
+                Section
+              </button>
+            </div>
           </div>
+
+          {/* Prompt while no model is loaded: the voids alone float in empty space */}
+          {status.tag === 'ready' && (
+            <div className={styles.emptyPrompt} data-testid="viewer-empty">
+              <p>Load the project's IFC models to see the voids in context.</p>
+              <div className={styles.emptyActions}>
+                <button type="button" className={styles.primaryBtn} onClick={handleLoadButtonClick}>
+                  Load IFC files
+                </button>
+                {forma && (
+                  <button type="button" className={styles.loadBtn} onClick={() => setFormaOpen(true)}>
+                    From Forma…
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {overlay}
 
           {/* Status line at the bottom of the canvas (also read by the E2E tests) */}
           <div className={styles.statusStrip}>
-            {/* Status indicator */}
             <span
               className={`${styles.statusBadge} ${status.tag === 'error' ? styles.statusError : ''}`}
               data-testid="ifc-status"
@@ -609,13 +632,11 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
               {statusText()}
             </span>
 
-            {/* Void mesh + selection status for E2E assertions */}
-            <span className={styles.statusBadge} data-testid="void-mesh-status">
+            {/* Counters for the E2E tests: in the page, but not shown */}
+            <span className={styles.srOnly} data-testid="void-mesh-status">
               {`voids: ${voidMeshCount} · selected: ${selection.refs.length}`}
             </span>
-
-            {/* Unified selection breakdown for E2E assertions */}
-            <span className={styles.statusBadge} data-testid="selection-status">
+            <span className={styles.srOnly} data-testid="selection-status">
               {`sel: ${selection.refs.length} (v:${
                 selection.refs.filter((r) => r.kind === 'void').length
               } e:${selection.refs.filter((r) => r.kind === 'element').length})`}

@@ -14,7 +14,14 @@
 
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { buildVoidMeshes, setVoidHighlight, setVoidsXray, STATUS_VOID_COLORS } from './voidMeshes';
+import {
+  buildVoidMeshes,
+  setVoidHighlight,
+  setVoidsHidden,
+  setVoidsXray,
+  STATUS_MARKER_SHAPE,
+  STATUS_VOID_COLORS,
+} from './voidMeshes';
 import type { VoidRow } from '../../data/VoidRepository';
 
 // ---------------------------------------------------------------------------
@@ -259,7 +266,9 @@ describe('setVoidsXray', () => {
 
   it('shows one marker dot per void in X-ray mode, amber while highlighted', () => {
     const { group, byVoidId } = buildVoidMeshes([makeCircle({ id: 1 }), makeRect({ id: 2 })]);
-    const markers = group.children.find((c) => (c as THREE.Points).isPoints) as THREE.Points;
+    const markerGroup = group.getObjectByName('void-markers')!;
+    const markers = markerGroup.children[0] as THREE.Points;
+    expect(markers.isPoints).toBe(true);
     expect(markers.geometry.getAttribute('position').count).toBe(2);
     expect(markers.visible).toBe(false);
     setVoidsXray(group, true);
@@ -272,5 +281,29 @@ describe('setVoidsXray', () => {
     expect(hexAt(0)).toBe(0xfbbf24);
     setVoidHighlight(byVoidId.get(1)!, false);
     expect(hexAt(0)).toBe(STATUS_VOID_COLORS['concept']);
+  });
+
+  it('draws a ring for open for review and a cross for rejected voids', () => {
+    const { group, byVoidId } = buildVoidMeshes([
+      makeCircle({ id: 1 }),
+      makeCircle({ id: 2, status: 'open for review' }),
+      makeCircle({ id: 3, status: 'rejected' }),
+    ]);
+    const names = group.getObjectByName('void-markers')!.children.map((c) => c.name).sort();
+    expect(names).toEqual(['void-markers-cross', 'void-markers-dot', 'void-markers-ring']);
+    expect((byVoidId.get(2)!.userData.markers as THREE.Points).name).toBe('void-markers-ring');
+    expect(STATUS_MARKER_SHAPE['rejected']).toBe('cross');
+  });
+
+  it('hides filtered-out voids and their markers, and shows them again', () => {
+    const { byVoidId } = buildVoidMeshes([makeCircle({ id: 1 }), makeCircle({ id: 2 }), makeRect({ id: 3 })]);
+    const markers = byVoidId.get(1)!.userData.markers as THREE.Points;
+    setVoidsHidden(byVoidId, new Set([2]));
+    expect(byVoidId.get(2)!.visible).toBe(false);
+    expect(byVoidId.get(1)!.visible).toBe(true);
+    expect(Array.from(markers.geometry.index!.array)).toEqual([0, 2]);
+    setVoidsHidden(byVoidId, new Set());
+    expect(byVoidId.get(2)!.visible).toBe(true);
+    expect(markers.geometry.index).toBeNull();
   });
 });

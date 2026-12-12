@@ -24,6 +24,10 @@ export interface VoidPanelProps {
   onStatusChange: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
   /** Opens the detail and history view; omitted for sources without history. */
   onOpenDetail?: (id: number) => void;
+  /** Selects the previous (-1) or next (1) void in the list's order. */
+  onStep?: (id: number, delta: 1 | -1) => void;
+  /** Where the void is in the list's order (filtered and sorted); null when it is not shown there. */
+  stepPosition?: (id: number) => { index: number; total: number } | null;
 }
 
 /** The text of the button that moves a void to `status`. */
@@ -91,7 +95,10 @@ function OneSelected({
   readOnlyReason,
   onStatusChange,
   onOpenDetail,
+  onStep,
+  stepPosition,
 }: VoidPanelProps & { row: VoidRow }) {
+  const position = stepPosition?.(row.id) ?? null;
   const { detail, loading } = useVoidDetail(repo, row.id, row.status);
   // The server says which statuses may be chosen; a local .db does not, so all are offered.
   const allowed: StatusChoice[] | null = repo.getVoidDetail ? (detail?.statusOptions ?? []) : null;
@@ -115,6 +122,33 @@ function OneSelected({
           <StatusChip status={row.status} />
         </div>
         <p className={styles.subline}>{voidSubline(row) || 'No size or host recorded'}</p>
+        {onStep && position && (
+          <nav className={styles.stepper} aria-label="Step through the list">
+            <button
+              type="button"
+              className={styles.stepBtn}
+              onClick={() => onStep(row.id, -1)}
+              disabled={position.index === 0}
+              data-testid="void-prev"
+              title="Previous void in the list (or Up in the list)"
+            >
+              ‹ Previous
+            </button>
+            <span className={styles.stepCount}>
+              {position.index + 1} of {position.total}
+            </span>
+            <button
+              type="button"
+              className={styles.stepBtn}
+              onClick={() => onStep(row.id, 1)}
+              disabled={position.index >= position.total - 1}
+              data-testid="void-next"
+              title="Next void in the list (or Down in the list)"
+            >
+              Next ›
+            </button>
+          </nav>
+        )}
       </header>
 
       <section className={styles.card} aria-label="Next step" style={statusVars(primary?.status ?? row.status)}>

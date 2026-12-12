@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import * as OBC from '@thatopen/components';
 import type { VoidRow } from '../../data/VoidRepository';
-import { buildVoidMeshes, setVoidHighlight, setVoidsXray } from './voidMeshes';
+import { buildVoidMeshes, setVoidHighlight, setVoidsHidden, setVoidsXray } from './voidMeshes';
 import { boxesNear, sphereFromBox, unionBoxes } from './boxUtils';
 import {
   chooseNearestHit,
@@ -113,6 +113,8 @@ export interface WorldController {
   zoomToSelection(): Promise<void>;
   /** X-ray: draw voids through the model so they are not hidden inside their hosts. */
   setVoidXray(on: boolean): void;
+  /** Hide these voids (left out by the list's filters); kept across setVoids. */
+  setHiddenVoids(ids: ReadonlySet<number>): void;
   /** Fit the camera to all visible objects — models + void group (Zoom to Fit). */
   zoomToFit(): Promise<void>;
   /**
@@ -526,6 +528,14 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     if (voidGroup) setVoidsXray(voidGroup, on);
   }
 
+  /** Voids left out by the list's filters. */
+  let hiddenVoids: ReadonlySet<number> = new Set();
+
+  function setHiddenVoids(ids: ReadonlySet<number>): void {
+    hiddenVoids = ids;
+    if (voidGroup) setVoidsHidden(voidMeshMap, hiddenVoids);
+  }
+
   /** Kept in sync by setVoids — needed for resolveVoidToElement lookups. */
   const _currentVoids: VoidRow[] = [];
 
@@ -552,6 +562,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     voidGroup = group;
     voidMeshMap = byVoidId;
     setVoidsXray(voidGroup, voidXray);
+    setVoidsHidden(voidMeshMap, hiddenVoids);
     // Apply coordination offset so void meshes stay co-located with IFC geometry.
     if (coordinationOffset) voidGroup.position.copy(coordinationOffset);
     world.scene.three.add(voidGroup);
@@ -736,7 +747,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     let voidBoxes: THREE.Box3[] = [];
     if (voidGroup && voidMeshMap.size > 0) {
       voidGroup.updateMatrixWorld(true);
-      const all = [...voidMeshMap.values()].map((m) => new THREE.Box3().setFromObject(m));
+      const all = [...voidMeshMap.values()].filter((m) => m.visible).map((m) => new THREE.Box3().setFromObject(m));
       voidBoxes = boxesNear(all, modelBox);
       if (voidBoxes.length < all.length) {
         console.info(`[world] zoomToFit left out ${all.length - voidBoxes.length} void(s) far from the loaded models`);
@@ -767,7 +778,8 @@ export async function createWorldController(container: HTMLDivElement): Promise<
       ray.setFromCamera(ndc, world.camera.three);
       // Geometry closer than the near plane is clipped; don't let it catch clicks.
       ray.near = world.camera.three.near;
-      const hits = ray.intersectObjects(voidGroup.children, false);
+      // Voids hidden by the list's filters don't catch clicks.
+      const hits = ray.intersectObjects(voidGroup.children, false).filter((h) => h.object.visible);
       if (hits.length > 0) {
         const voidId = hits[0].object.userData.voidId as number | undefined;
         if (typeof voidId === 'number') {
@@ -1117,6 +1129,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     setSelection,
     zoomToSelection,
     setVoidXray,
+    setHiddenVoids,
     zoomToFit,
     pickAt,
     getSpatialStructures,

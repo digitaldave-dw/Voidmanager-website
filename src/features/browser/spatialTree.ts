@@ -124,7 +124,9 @@ function categoryToLabel(category: string): string {
  * @param names - Optional localId→Name lookup so the tree shows real element names.
  * @param modelName - Optional human-readable model name (e.g. filename without extension).
  *   When provided, overrides the root node's category-derived label so the browser
- *   shows the filename rather than "Project".
+ *   shows the filename rather than "Project". The project, site and building levels under it
+ *   (a project code, "Site", the building name, one of each in most models) are then skipped,
+ *   so the model's storeys are listed right under its name.
  * @returns The normalized root TreeNode.
  */
 export function normalizeSpatialStructure(
@@ -134,8 +136,31 @@ export function normalizeSpatialStructure(
   modelName?: string,
 ): TreeNode {
   const tree = normalizeNode(root, modelId, '0', names);
-  if (modelName) return { ...tree, label: modelName };
+  if (modelName) return { ...tree, label: modelName, children: storeyLevel(tree) };
   return tree;
+}
+
+/** Levels that only wrap the storeys when there is one of each. */
+const WRAPPER_CATEGORIES = new Set(['IFCPROJECT', 'IFCSITE', 'IFCBUILDING']);
+
+/**
+ * The nodes under the single project, site and building of a model: its storeys. Stops where a
+ * level has more than one node (two buildings, or a site with elements of its own), so nothing
+ * is hidden.
+ */
+function storeyLevel(root: TreeNode): TreeNode[] {
+  let nodes = root.children;
+  let parentCategory = root.category;
+  while (nodes.length === 1) {
+    const node = nodes[0];
+    if (node.category === 'IFCBUILDINGSTOREY') return node.children;
+    // A category node is a wrapper by its own category; an item node by its parent's.
+    const wrapper = WRAPPER_CATEGORIES.has(node.category ?? parentCategory ?? '');
+    if (!wrapper) break;
+    parentCategory = node.category ?? parentCategory;
+    nodes = node.children;
+  }
+  return nodes;
 }
 
 /**

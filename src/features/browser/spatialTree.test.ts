@@ -306,10 +306,36 @@ describe('spatialTree — normalize spatial structures', () => {
       expect(result.label).toBe('E_AIH_68_INS-KLI_HOM_Klimaat');
     });
 
-    it('preserves root category and children when modelName overrides label', () => {
-      const result = normalizeSpatialStructure(exampleRawStructure, 'm1', {}, 'MyModel');
+    it('lists the storeys right under the model name, skipping project and site', () => {
+      const result = normalizeSpatialStructure(exampleRawStructure, 'm1', { 36: 'Level 1' }, 'MyModel');
       expect(result.category).toBe('IFCPROJECT');
-      expect(result.children).toHaveLength(1);
+      expect(result.children.map((c) => c.label)).toEqual(['Level 1']);
+      expect(result.children[0].localId).toBe(36);
+    });
+
+    it('stops skipping where a level has more than one node', () => {
+      const twoSites: RawSpatialNode = {
+        localId: null,
+        category: 'IFCPROJECT',
+        children: [
+          {
+            localId: 34,
+            category: null,
+            children: [
+              {
+                localId: null,
+                category: 'IFCSITE',
+                children: [
+                  { localId: 35, category: null, children: [] },
+                  { localId: 37, category: null, children: [] },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      const result = normalizeSpatialStructure(twoSites, 'm1', {}, 'MyModel');
+      expect(result.children.map((c) => c.localId)).toEqual([35, 37]);
     });
 
     it('falls back to category label when modelName is undefined', () => {

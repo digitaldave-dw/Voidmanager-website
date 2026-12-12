@@ -17,8 +17,13 @@ import {
   AllCommunityModule,
   ModuleRegistry,
   themeQuartz,
+  type CellPosition,
   type CellValueChangedEvent,
   type ColDef,
+  type ColumnMovedEvent,
+  type ColumnResizedEvent,
+  type GridApi,
+  type NavigateToNextCellParams,
   type GetRowIdParams,
   type GridReadyEvent,
   type ICellRendererParams,
@@ -115,21 +120,61 @@ function StatusCell({ value }: ICellRendererParams<VoidRow, ApprovalStatus>) {
 // ---------------------------------------------------------------------------
 
 /** Columns hidden by default: the list is narrow; the void panel shows the rest. */
-const HIDDEN_BY_DEFAULT = new Set(['type', 'assignedTo', 'size', 'thickness', 'locX', 'locY', 'locZ', 'externalId']);
+const HIDDEN_BY_DEFAULT = new Set(['type', 'assignedTo', 'thickness', 'locX', 'locY', 'locZ', 'externalId']);
 /** Columns hidden by default when the list is wide (docked under the 3D view). */
-const HIDDEN_WHEN_WIDE = new Set(['locX', 'locY', 'locZ', 'externalId']);
+const HIDDEN_WHEN_WIDE = new Set(['type', 'locX', 'locY', 'locZ', 'externalId']);
+
+/** AG Grid's own id of the checkbox column. */
+const SELECTION_COL_ID = 'ag-Grid-SelectionColumn';
+
+/** localStorage key of the column choices (visibility, order, width), one per layout. */
+function columnStateKey(wide: boolean): string {
+  return `vm.grid.columns.${wide ? 'bottom' : 'side'}`;
+}
+
+interface SavedColumn {
+  colId: string;
+  hide?: boolean | null;
+  width?: number | null;
+}
+
+function loadColumnState(wide: boolean): SavedColumn[] | null {
+  try {
+    const raw = localStorage.getItem(columnStateKey(wide));
+    const state = raw ? (JSON.parse(raw) as SavedColumn[]) : null;
+    return Array.isArray(state) && state.every((c) => typeof c.colId === 'string') ? state : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Floor:Concrete 10:670327" (Revit category, type, element id) → "Floor · Concrete 10". */
+export function formatHost(host: string | null | undefined): string {
+  if (!host) return '—';
+  const parts = host.split(':');
+  if (parts.length >= 3 && /^\d+$/.test(parts[parts.length - 1])) parts.pop();
+  return parts.join(' · ');
+}
+
+/** "Ø 270" for a round void, "500 × 400" for a rectangle (mm); "—" when the size is missing or garbage. */
+export function formatSize(row: VoidRow): string {
+  const ok = (v: number | null | undefined): v is number => v != null && isFinite(v) && v > 0 && v <= MAX_SIZE_MM;
+  if (row.type === 'circle') return ok(row.sizeMm.diameter) ? `Ø ${row.sizeMm.diameter}` : '—';
+  const { width, height } = row.sizeMm;
+  return ok(width) && ok(height) ? `${width} × ${height}` : '—';
+}
 
 /** Human-readable label for each column ID (used in column chooser). */
 export const COLUMN_LABELS: Record<string, string> = {
   id: 'ID',
-  sequenceName: 'Seq',
-  type: 'Type',
   status: 'Status',
-  assignedTo: 'Assigned To',
+  size: 'Size',
   level: 'Level',
   host: 'Host',
-  size: 'Size',
+  sequenceName: 'Sequence',
+  assignedTo: 'Assigned To',
   thickness: 'Thickness',
+  type: 'Type',
   locX: 'Location X',
   locY: 'Location Y',
   locZ: 'Location Z',
@@ -212,32 +257,15 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       colId: 'id',
       headerName: 'ID',
       field: 'id',
-      width: 92,
+      width: 84,
       sortable: true,
       cellClass: styles.idCell,
-    },
-    {
-      colId: 'sequenceName',
-      headerName: 'Seq',
-      field: 'sequenceName',
-      valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
-      width: 90,
-      sortable: true,
-    },
-    {
-      colId: 'type',
-      headerName: 'Type',
-      field: 'type',
-      width: 70,
-      valueFormatter: ({ value }: { value: 'circle' | 'rectangle' }) =>
-        value === 'circle' ? '○ circle' : '▭ rect',
-      sortable: true,
     },
     {
       colId: 'status',
       headerName: 'Status',
       field: 'status',
-      width: 180,
+      width: 172,
       // M14: the ONLY inline-editable column — a fixed-value select dropdown.
       // Off when nothing can save the change (read-only source).
       editable: canEditStatus,
@@ -248,23 +276,26 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       sortable: true,
     },
     {
-      colId: 'assignedTo',
-      headerName: 'Assigned To',
-      field: 'assignedTo',
-      valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
-      width: 180,
+      // Shape and size in one column: "Ø 270" or "500 × 400".
+      colId: 'size',
+      headerName: 'Size (mm)',
+      width: 104,
+      valueGetter: ({ data }: { data?: VoidRow }) => (data ? formatSize(data) : '—'),
+      tooltipValueGetter: ({ data }) => (data ? (data.type === 'circle' ? 'Round' : 'Rectangular') : undefined),
+      comparator: (_a, _b, nodeA, nodeB) => sizeArea(nodeA.data) - sizeArea(nodeB.data),
       sortable: true,
     },
     {
       colId: 'level',
       headerName: 'Level',
-      width: 160,
-      valueGetter: ({ data }: { data?: VoidRow }) => {
-        if (!data?.story) return null;
-        const { name, elevation } = data.story;
-        if (elevation == null) return name;
-        const m = (elevation / 1000).toFixed(3);
-        return `${name} (${elevation >= 0 ? '+' : ''}${m} m)`;
+      width: 110,
+      valueGetter: ({ data }: { data?: VoidRow }) => data?.story?.name ?? null,
+      valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
+      // The elevation in a tooltip keeps the cell short.
+      tooltipValueGetter: ({ data }) => {
+        const elevation = data?.story?.elevation;
+        if (elevation == null) return undefined;
+        return `${data!.story!.name}: ${elevation >= 0 ? '+' : ''}${(elevation / 1000).toFixed(3)} m`;
       },
       sortable: true,
     },
@@ -272,39 +303,44 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       colId: 'host',
       headerName: 'Host',
       field: 'host',
-      valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
-      width: 180,
+      valueFormatter: ({ value }: { value: string | null }) => formatHost(value),
+      tooltipField: 'host',
+      width: 220,
       sortable: true,
     },
     {
-      colId: 'size',
-      headerName: 'Size',
-      width: 120,
-      valueGetter: ({ data }: { data?: VoidRow }) => {
-        if (!data) return '—';
-        if (data.type === 'circle') {
-          const d = data.sizeMm.diameter;
-          return d != null && isFinite(d) && d <= MAX_SIZE_MM ? `Ø ${d} mm` : '—';
-        } else {
-          const w = data.sizeMm.width;
-          const h = data.sizeMm.height;
-          if (w != null && h != null && isFinite(w) && isFinite(h) && w <= MAX_SIZE_MM && h <= MAX_SIZE_MM) {
-            return `${w} × ${h} mm`;
-          }
-          return '—';
-        }
-      },
+      colId: 'sequenceName',
+      headerName: 'Sequence',
+      field: 'sequenceName',
+      valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
+      width: 110,
+      sortable: true,
+    },
+    {
+      colId: 'assignedTo',
+      headerName: 'Assigned To',
+      field: 'assignedTo',
+      valueFormatter: ({ value }: { value: string | null }) => value ?? '—',
+      width: 160,
       sortable: true,
     },
     {
       colId: 'thickness',
       headerName: 'Thickness',
-      width: 110,
+      width: 100,
       valueGetter: ({ data }: { data?: VoidRow }) => {
         if (!data?.thicknessMm) return '—';
         const t = data.thicknessMm;
         return isFinite(t) && t <= MAX_SIZE_MM ? `${t} mm` : '—';
       },
+      sortable: true,
+    },
+    {
+      colId: 'type',
+      headerName: 'Type',
+      field: 'type',
+      width: 90,
+      valueFormatter: ({ value }: { value: 'circle' | 'rectangle' }) => (value === 'circle' ? 'Round' : 'Rectangular'),
       sortable: true,
     },
     {
@@ -338,6 +374,13 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       sortable: true,
     },
   ];
+}
+
+/** Opening area in mm², to sort the Size column; voids without a size sort first. */
+function sizeArea(row: VoidRow | undefined): number {
+  if (!row || formatSize(row) === '—') return -1;
+  const { diameter, width, height } = row.sizeMm;
+  return row.type === 'circle' ? (Math.PI * (diameter ?? 0) ** 2) / 4 : (width ?? 0) * (height ?? 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -442,6 +485,11 @@ export interface VoidGridProps {
   headerActions?: ReactNode;
   /** True when the list spans the full width (docked under the 3D view): more columns are shown. */
   wide?: boolean;
+  /** Filters, when the parent shares them (with the 3D view); without them the grid keeps its own. */
+  filters?: VoidFilterState;
+  onFiltersChange?: (filters: VoidFilterState) => void;
+  /** The ids of the shown rows in list order (after filter and sort), for Previous and Next. */
+  onOrderChange?: (ids: number[]) => void;
 }
 
 const DEFAULT_READ_ONLY_REASON = 'Read-only: status changes cannot be saved from this source.';
@@ -462,6 +510,9 @@ export default function VoidGrid({
   notices,
   headerActions,
   wide = false,
+  filters: sharedFilters,
+  onFiltersChange,
+  onOrderChange,
 }: VoidGridProps) {
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
   const theme = useTheme();
@@ -480,7 +531,9 @@ export default function VoidGrid({
 
   // Filters of the list (search, status chips, field values), applied as AG Grid's external filter
   // so selection and sorting keep working on the full set of rows.
-  const [filters, setFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
+  const [ownFilters, setOwnFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
+  const filters = sharedFilters ?? ownFilters;
+  const setFilters = onFiltersChange ?? setOwnFilters;
   const [filterMenu, setFilterMenu] = useState<FilterMenu>(null);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const changeFilterMenu = useCallback((menu: FilterMenu) => {
@@ -508,9 +561,19 @@ export default function VoidGrid({
     (node: IRowNode<VoidRow>) => (node.data ? matchesFilters(node.data, filtersRef.current) : true),
     [],
   );
+  const onOrderChangeRef = useRef(onOrderChange);
+  onOrderChangeRef.current = onOrderChange;
   const updateShown = useCallback(() => {
     const api = gridRef.current?.api;
-    if (api) setShown(api.getDisplayedRowCount());
+    if (!api) return;
+    setShown(api.getDisplayedRowCount());
+    if (onOrderChangeRef.current) {
+      const ids: number[] = [];
+      api.forEachNodeAfterFilterAndSort((node) => {
+        if (node.data) ids.push(node.data.id);
+      });
+      onOrderChangeRef.current(ids);
+    }
   }, []);
 
   // Unified selection store (grid ↔ 3D ↔ browser).
@@ -545,6 +608,27 @@ export default function VoidGrid({
         Object.keys(COLUMN_LABELS).filter((colId) => !(wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT).has(colId)),
       ),
   );
+  // Column choices (visibility, order, width) are remembered per layout in this browser.
+  const restoreColumns = useCallback((api: GridApi<VoidRow>, isWide: boolean) => {
+    // Nothing saved for this layout: its defaults, in the default order (a column shown again
+    // after the other layout would otherwise come back at another place).
+    const hidden = isWide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT;
+    const state = loadColumnState(isWide) ?? [
+      { colId: SELECTION_COL_ID },
+      ...Object.keys(COLUMN_LABELS).map((colId) => ({ colId, hide: hidden.has(colId) })),
+    ];
+    api.applyColumnState({ state, applyOrder: true });
+    setVisibleCols(new Set(api.getColumnState().filter((c) => !c.hide).map((c) => c.colId)));
+  }, []);
+  const saveColumns = useCallback(() => {
+    const api = gridRef.current?.api;
+    if (!api) return;
+    const state: SavedColumn[] = api.getColumnState().map(({ colId, hide, width }) => ({ colId, hide, width }));
+    localStorage.setItem(columnStateKey(wideRef.current), JSON.stringify(state));
+  }, []);
+  const wideRef = useRef(wide);
+  wideRef.current = wide;
+
   // Moving the list between beside and under the 3D view resets the columns to that layout's
   // defaults (the column definitions carry the same "hide", so the grid follows).
   const firstWide = useRef(wide);
@@ -553,7 +637,10 @@ export default function VoidGrid({
     firstWide.current = wide;
     const hidden = wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT;
     setVisibleCols(new Set(Object.keys(COLUMN_LABELS).filter((colId) => !hidden.has(colId))));
-  }, [wide]);
+    // Then this layout's remembered choices, once the grid has taken the new column definitions.
+    const api = gridRef.current?.api;
+    if (api) setTimeout(() => restoreColumns(api, wide), 0);
+  }, [wide, restoreColumns]);
 
   const defaultColDef = useMemo<ColDef>(
     () => ({
@@ -570,8 +657,36 @@ export default function VoidGrid({
     [],
   );
 
-  const onGridReady = useCallback((_params: GridReadyEvent) => {
-    // Grid is ready — nothing extra needed for read-only v1.
+  const onGridReady = useCallback(
+    (params: GridReadyEvent<VoidRow>) => restoreColumns(params.api, wideRef.current),
+    [restoreColumns],
+  );
+  // Moving or resizing a column by hand is a choice to remember (not the changes the grid makes itself).
+  const onColumnMoved = useCallback(
+    (e: ColumnMovedEvent<VoidRow>) => {
+      if (e.finished && e.source.startsWith('ui')) saveColumns();
+    },
+    [saveColumns],
+  );
+  const onColumnResized = useCallback(
+    (e: ColumnResizedEvent<VoidRow>) => {
+      if (e.finished && e.source.startsWith('ui')) saveColumns();
+    },
+    [saveColumns],
+  );
+
+  // Up and Down select the next or previous row (and the 3D view flies to it), so a reviewer can
+  // step through the list without the mouse. Shift keeps the grid's own range behaviour.
+  const navigateToNextCell = useCallback((params: NavigateToNextCellParams<VoidRow>): CellPosition | null => {
+    const next = params.nextCellPosition;
+    const key = params.key;
+    if (!next || (key !== 'ArrowDown' && key !== 'ArrowUp') || params.event?.shiftKey) return next;
+    const node = params.api.getDisplayedRowAtIndex(next.rowIndex);
+    if (node?.data) {
+      node.setSelected(true, true);
+      setSelection([{ kind: 'void', voidId: node.data.id }], 'grid');
+    }
+    return next;
   }, []);
 
   const onSelectionChanged = useCallback((event: SelectionChangedEvent<VoidRow>) => {
@@ -642,6 +757,7 @@ export default function VoidGrid({
       const api = gridRef.current?.api;
       if (api) {
         api.applyColumnState({ state: [{ colId, hide: !visible }] });
+        saveColumns();
       }
       setVisibleCols((prev) => {
         const next = new Set(prev);
@@ -650,7 +766,7 @@ export default function VoidGrid({
         return next;
       });
     },
-    [],
+    [saveColumns],
   );
 
   return (
@@ -695,6 +811,10 @@ export default function VoidGrid({
             getRowId={(p: GetRowIdParams<VoidRow>) => String(p.data.id)}
             onGridReady={onGridReady}
             onSelectionChanged={onSelectionChanged}
+            navigateToNextCell={navigateToNextCell}
+            onColumnMoved={onColumnMoved}
+            onColumnResized={onColumnResized}
+            tooltipShowDelay={400}
             onCellValueChanged={onCellValueChanged}
             isExternalFilterPresent={isExternalFilterPresent}
             doesExternalFilterPass={doesExternalFilterPass}

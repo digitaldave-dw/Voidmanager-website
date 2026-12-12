@@ -283,6 +283,7 @@ export function buildVoidMeshes(
 
     // Tag for reverse lookup and highlight restore.
     mesh.userData.voidId = v.id;
+    mesh.userData.status = v.status;
     mesh.userData.baseMaterial = mat;
     mesh.name = `void-${v.id}`;
     mesh.renderOrder = XRAY_RENDER_ORDER;
@@ -333,16 +334,53 @@ export function setVoidHighlight(mesh: THREE.Mesh, on: boolean): void {
 const MARKER_SIZE_PX = 9;
 const HIGHLIGHT_COLOR = 0xfbbf24;
 
-/** Round dot sprite built from raw pixels, so it also works without a canvas (tests). */
-function makeDotTexture(): THREE.DataTexture {
+/**
+ * Marker shape per status, a second cue besides colour (colour-blind users): a ring for voids
+ * waiting for review, a cross for rejected ones, a dot for the rest. The legend draws the same shapes.
+ */
+export type MarkerShape = 'dot' | 'ring' | 'cross';
+
+export const STATUS_MARKER_SHAPE: Record<ApprovalStatus, MarkerShape> = {
+  concept: 'dot',
+  'open for review': 'ring',
+  approved: 'dot',
+  rejected: 'cross',
+  'released for execution': 'dot',
+  executed: 'dot',
+};
+
+const FILL = [255, 255, 255, 255];
+const RIM = [40, 40, 40, 255];
+const CLEAR = [0, 0, 0, 0];
+
+/** Pixel of a shape at (u, v) in -1..1: clear, fill (takes the vertex colour) or the dark rim. */
+function shapePixel(shape: MarkerShape, u: number, v: number): number[] {
+  const d = Math.hypot(u, v);
+  if (d > 1) return CLEAR;
+  switch (shape) {
+    case 'dot':
+      return d > 0.72 ? RIM : FILL; // dark rim so dots read on light slabs
+    case 'ring':
+      if (d < 0.38) return CLEAR;
+      return d > 0.78 || d < 0.52 ? RIM : FILL;
+    case 'cross': {
+      // Distance to the nearest diagonal.
+      const a = Math.min(Math.abs(u - v), Math.abs(u + v)) / Math.SQRT2;
+      if (a > 0.3 || d > 0.95) return CLEAR;
+      return a > 0.17 || d > 0.8 ? RIM : FILL;
+    }
+  }
+}
+
+/** Marker sprite built from raw pixels, so it also works without a canvas (tests). */
+function makeShapeTexture(shape: MarkerShape): THREE.DataTexture {
   const n = 32;
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
-      const d = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2);
-      const i = (y * n + x) * 4;
-      const edge = d > 0.72 && d <= 1; // dark rim so dots read on light slabs
-      data.set(d > 1 ? [0, 0, 0, 0] : edge ? [40, 40, 40, 255] : [255, 255, 255, 255], i);
+      const u = (x + 0.5 - n / 2) / (n / 2);
+      const v = (y + 0.5 - n / 2) / (n / 2);
+      data.set(shapePixel(shape, u, v), (y * n + x) * 4);
     }
   }
   const tex = new THREE.DataTexture(data, n, n);
@@ -350,7 +388,20 @@ function makeDotTexture(): THREE.DataTexture {
   return tex;
 }
 
-function buildVoidMarkers(meshes: THREE.Mesh[]): THREE.Points {
+/** One Points object per marker shape; each void mesh keeps its Points object and index. */
+function buildVoidMarkers(meshes: THREE.Mesh[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'void-markers';
+  const byShape = new Map<MarkerShape, THREE.Mesh[]>();
+  for (const mesh of meshes) {
+    const shape = STATUS_MARKER_SHAPE[mesh.userData.status as ApprovalStatus] ?? 'dot';
+    byShape.set(shape, [...(byShape.get(shape) ?? []), mesh]);
+  }
+  for (const [shape, list] of byShape) group.add(buildShapeMarkers(list, shape));
+  return group;
+}
+
+function buildShapeMarkers(meshes: THREE.Mesh[], shape: MarkerShape): THREE.Points {
   const positions = new Float32Array(meshes.length * 3);
   const colors = new Float32Array(meshes.length * 3);
   const color = new THREE.Color();
@@ -366,16 +417,16 @@ function buildVoidMarkers(meshes: THREE.Mesh[]): THREE.Points {
   const markers = new THREE.Points(
     geometry,
     new THREE.PointsMaterial({
-      size: MARKER_SIZE_PX,
+      size: shape === 'dot' ? MARKER_SIZE_PX : MARKER_SIZE_PX + 3,
       sizeAttenuation: false,
       vertexColors: true,
-      map: makeDotTexture(),
+      map: makeShapeTexture(shape),
       alphaTest: 0.5,
       depthTest: false,
       depthWrite: false,
     }),
   );
-  markers.name = 'void-markers';
+  markers.name = `void-markers-${shape}`;
   markers.renderOrder = XRAY_RENDER_ORDER + 2;
   markers.visible = false; // shown in X-ray mode
   markers.raycast = () => {}; // picking goes to the void meshes
@@ -384,6 +435,26 @@ function buildVoidMarkers(meshes: THREE.Mesh[]): THREE.Points {
     mesh.userData.markerIndex = i;
   });
   return markers;
+}
+
+/**
+ * Hide the voids in `hidden` (meshes and markers); show the rest. Markers draw only the indices of
+ * shown voids, so a hidden void's dot disappears without rebuilding the buffers.
+ */
+export function setVoidsHidden(byVoidId: Map<number, THREE.Mesh>, hidden: ReadonlySet<number>): void {
+  const shownByMarkers = new Map<THREE.Points, number[]>();
+  for (const [id, mesh] of byVoidId) {
+    const show = !hidden.has(id);
+    mesh.visible = show;
+    const markers = mesh.userData.markers as THREE.Points | undefined;
+    if (!markers) continue;
+    if (!shownByMarkers.has(markers)) shownByMarkers.set(markers, []);
+    if (show) shownByMarkers.get(markers)!.push(mesh.userData.markerIndex as number);
+  }
+  for (const [markers, shown] of shownByMarkers) {
+    const total = markers.geometry.getAttribute('position').count;
+    markers.geometry.setIndex(shown.length === total ? null : shown);
+  }
 }
 
 function setMarkerColor(mesh: THREE.Mesh, hex: number | undefined): void {
