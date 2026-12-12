@@ -9,7 +9,7 @@ import type { VoidComment, VoidHistoryEntry, VoidRepository, VoidRow } from '../
 import { ApiError } from '../../data/ApiRepository';
 import { isApprovalStatus } from '../../data/schema';
 import type { ApprovalStatus } from '../../data/schema';
-import { formatCommentTime } from '../comments/CommentThread';
+import { formatCommentTime, markThreadRead } from '../comments/CommentThread';
 import StatusChip from '../status/StatusChip';
 import { STATUS_FLOW, STATUS_LABEL, planNextStep, statusVars } from '../status/status';
 import { actionLabel } from './VoidPanel';
@@ -25,6 +25,8 @@ export interface VoidDetailViewProps {
   onStatusChange: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
   onShowIn3D: (id: number) => void;
   onClose: () => void;
+  /** Called once the void's comments are marked read, with their number. */
+  onCommentsRead?: (voidId: number, count: number) => void;
 }
 
 type TimelineItem =
@@ -53,6 +55,7 @@ export default function VoidDetailView({
   onStatusChange,
   onShowIn3D,
   onClose,
+  onCommentsRead,
 }: VoidDetailViewProps) {
   const { detail, loading, error } = useVoidDetail(repo, row.id, row.status);
   const [comments, setComments] = useState<VoidComment[]>([]);
@@ -62,6 +65,8 @@ export default function VoidDetailView({
   const [sending, setSending] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onReadRef = useRef(onCommentsRead);
+  onReadRef.current = onCommentsRead;
 
   // Escape closes; focus moves into the dialog when it opens.
   useEffect(() => {
@@ -79,6 +84,7 @@ export default function VoidDetailView({
         if (cancelled) return;
         setComments(t.comments);
         setCanComment(t.canComment);
+        markThreadRead(repo, row.id, t.comments, onReadRef.current);
       },
       (e: unknown) => !cancelled && setCommentError(message(e)),
     );
@@ -119,6 +125,7 @@ export default function VoidDetailView({
     try {
       const added = await repo.addComment(row.id, body);
       setComments((c) => [...c, added]);
+      markThreadRead(repo, row.id, [...comments, added], onCommentsRead);
       setDraft('');
     } catch (e) {
       setCommentError(message(e));

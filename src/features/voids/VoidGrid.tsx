@@ -37,7 +37,7 @@ import { setSelection, useSelection, type SelectionRef } from '../../store/selec
 import { mergeDirty } from './statusEdit';
 import StatusChip from '../status/StatusChip';
 import { useTheme } from '../../theme/theme';
-import VoidFilters, { type FilterMenu, type MenuAnchor } from './VoidFilters';
+import VoidFilters, { CommentIcon, type FilterMenu, type MenuAnchor } from './VoidFilters';
 import {
   EMPTY_FILTERS,
   FILTER_FIELDS,
@@ -115,6 +115,31 @@ function StatusCell({ value }: ICellRendererParams<VoidRow, ApprovalStatus>) {
   return value ? <StatusChip status={value} size="sm" short /> : null;
 }
 
+/** "3 comments, 1 new" for the tooltip and screen readers. */
+export function describeComments(c: VoidRow['comments']): string | undefined {
+  if (!c) return undefined;
+  const total = `${c.count} ${c.count === 1 ? 'comment' : 'comments'}`;
+  return c.newCount > 0 ? `${total}, ${c.newCount} new` : total;
+}
+
+/** The number of comments; highlighted, with the number of new ones, when some are new to the user. */
+function CommentsCell({ data }: ICellRendererParams<VoidRow>) {
+  const c = data?.comments;
+  if (!c) return null;
+  const fresh = c.newCount > 0;
+  return (
+    <span
+      className={fresh ? `${styles.comments} ${styles.commentsNew}` : styles.comments}
+      aria-label={describeComments(c)}
+      data-testid="comment-marker"
+      data-new={c.newCount}
+    >
+      <CommentIcon />
+      {fresh ? c.newCount : c.count}
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Column definitions
 // ---------------------------------------------------------------------------
@@ -168,6 +193,7 @@ export function formatSize(row: VoidRow): string {
 export const COLUMN_LABELS: Record<string, string> = {
   id: 'ID',
   status: 'Status',
+  comments: 'Comments',
   size: 'Size',
   level: 'Level',
   host: 'Host',
@@ -251,7 +277,36 @@ function FilterHeader(props: IHeaderParams<VoidRow>) {
   );
 }
 
-function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
+const COMMENTS_COLUMN: ColDef<VoidRow> = {
+  colId: 'comments',
+  headerName: 'Comments',
+  headerTooltip: 'Comments on the void; highlighted with the number of new ones you have not read',
+  // A narrow column: the speech bubble says what it is.
+  headerComponentParams: { innerHeaderComponent: CommentsHeader },
+  width: 64,
+  minWidth: 56,
+  valueGetter: ({ data }) => data?.comments ?? null,
+  cellRenderer: CommentsCell,
+  tooltipValueGetter: ({ data }) => describeComments(data?.comments),
+  // New ones first, then the most discussed.
+  comparator: (_a, _b, nodeA, nodeB) => commentRank(nodeA.data) - commentRank(nodeB.data),
+  sortable: true,
+};
+
+function CommentsHeader() {
+  return (
+    <span className={styles.headerLabel} aria-label="Comments">
+      <CommentIcon size={13} />
+    </span>
+  );
+}
+
+function commentRank(row: VoidRow | undefined): number {
+  const c = row?.comments;
+  return c ? c.newCount * 100_000 + c.count : 0;
+}
+
+function buildColumnDefs(canEditStatus: boolean, hasComments: boolean): ColDef<VoidRow>[] {
   return [
     {
       colId: 'id',
@@ -275,6 +330,7 @@ function buildColumnDefs(canEditStatus: boolean): ColDef<VoidRow>[] {
       cellRenderer: StatusCell,
       sortable: true,
     },
+    ...(hasComments ? [COMMENTS_COLUMN] : []),
     {
       // Shape and size in one column: "Ø 270" or "500 × 400".
       colId: 'size',
@@ -402,9 +458,11 @@ interface ColumnChooserProps {
   onToggle: (colId: string, visible: boolean) => void;
   includeClosed: boolean;
   onIncludeClosedChange: (v: boolean) => void;
+  /** Columns the source has: Comments only with comment threads. */
+  hasComments: boolean;
 }
 
-function ColumnChooser({ visibleCols, onToggle, includeClosed, onIncludeClosedChange }: ColumnChooserProps) {
+function ColumnChooser({ visibleCols, onToggle, includeClosed, onIncludeClosedChange, hasComments }: ColumnChooserProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -422,7 +480,9 @@ function ColumnChooser({ visibleCols, onToggle, includeClosed, onIncludeClosedCh
       {open && (
         <div className={styles.chooserDropdown} role="dialog" aria-label="Column chooser">
           <div className={styles.chooserSection}>
-            {Object.entries(COLUMN_LABELS).map(([colId, label]) => (
+            {Object.entries(COLUMN_LABELS)
+              .filter(([colId]) => hasComments || colId !== 'comments')
+              .map(([colId, label]) => (
               <label key={colId} className={styles.chooserItem}>
                 <input
                   type="checkbox"
@@ -490,6 +550,8 @@ export interface VoidGridProps {
   onFiltersChange?: (filters: VoidFilterState) => void;
   /** The ids of the shown rows in list order (after filter and sort), for Previous and Next. */
   onOrderChange?: (ids: number[]) => void;
+  /** True when the source has comment threads: adds the Comments column and the "New comments" filter. */
+  hasComments?: boolean;
 }
 
 const DEFAULT_READ_ONLY_REASON = 'Read-only: status changes cannot be saved from this source.';
@@ -513,19 +575,20 @@ export default function VoidGrid({
   filters: sharedFilters,
   onFiltersChange,
   onOrderChange,
+  hasComments = false,
 }: VoidGridProps) {
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
   const theme = useTheme();
   const columnDefs = useMemo(
     () =>
-      buildColumnDefs(canEditStatus).map((c) => ({
+      buildColumnDefs(canEditStatus, hasComments).map((c) => ({
         ...c,
         hide: (wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT).has(c.colId ?? ''),
         ...(FILTERABLE.has(c.colId ?? '') || c.colId === 'status'
           ? { headerComponentParams: { innerHeaderComponent: FilterHeader } }
           : {}),
       })),
-    [canEditStatus, wide],
+    [canEditStatus, wide, hasComments],
   );
   const summary = useMemo(() => buildSummary(rows), [rows]);
 
@@ -782,6 +845,7 @@ export default function VoidGrid({
             onToggle={handleColumnToggle}
             includeClosed={includeClosed}
             onIncludeClosedChange={onIncludeClosedChange}
+            hasComments={hasComments}
           />
           {headerActions}
         </div>
@@ -793,6 +857,7 @@ export default function VoidGrid({
         menu={filterMenu}
         anchor={menuAnchor}
         onMenuChange={changeFilterMenu}
+        commentsFilter={hasComments}
       />
 
       {notices && <div className={styles.notices}>{notices}</div>}

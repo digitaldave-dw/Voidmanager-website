@@ -13,6 +13,7 @@ import {
   fieldOptions,
   isFiltered,
   matchesFilters,
+  newCommentsCount,
   setField,
   statusCounts,
   toggleStatus,
@@ -39,14 +40,25 @@ export interface VoidFiltersProps {
   /** Set when the menu was opened from a column header, so it shows under that column. */
   anchor?: MenuAnchor | null;
   onMenuChange: (menu: FilterMenu) => void;
+  /** Offer the "New comments" filter: only sources with comment threads (the API). */
+  commentsFilter?: boolean;
 }
 
 const MENU_WIDTH = 300;
 
 const labelOf = (field: FilterField) => FILTER_FIELDS.find((f) => f.field === field)?.label ?? field;
 
-export default function VoidFilters({ rows, value, onChange, menu, anchor, onMenuChange: setMenu }: VoidFiltersProps) {
+export default function VoidFilters({
+  rows,
+  value,
+  onChange,
+  menu,
+  anchor,
+  onMenuChange: setMenu,
+  commentsFilter = false,
+}: VoidFiltersProps) {
   const counts = useMemo(() => statusCounts(rows, value), [rows, value]);
+  const newComments = useMemo(() => (commentsFilter ? newCommentsCount(rows, value) : 0), [commentsFilter, rows, value]);
   const barRef = useRef<HTMLDivElement>(null);
 
   // A menu opened from a column header sits under that header; otherwise under the filter bar.
@@ -139,6 +151,20 @@ export default function VoidFilters({ rows, value, onChange, menu, anchor, onMen
       </div>
 
       <div className={styles.tokens}>
+        {commentsFilter && (
+          <button
+            type="button"
+            className={value.newComments ? `${styles.commentChip} ${styles.commentChipOn}` : styles.commentChip}
+            aria-pressed={value.newComments === true}
+            data-testid="new-comments-filter"
+            onClick={() => onChange({ ...value, newComments: !value.newComments })}
+            title={value.newComments ? 'Show voids with and without new comments' : 'Show only voids with comments you have not read'}
+          >
+            <CommentIcon />
+            New comments
+            <span className={styles.count}>{newComments}</span>
+          </button>
+        )}
         {activeFields.map(({ field, label }) => {
           const values = value.fields[field] ?? [];
           return (
@@ -274,5 +300,20 @@ function FieldMenu({
         </button>
       </div>
     </div>
+  );
+}
+
+/** A speech bubble, as in the Comments column of the list. */
+export function CommentIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H2.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

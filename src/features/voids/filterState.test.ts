@@ -5,6 +5,7 @@ import {
   fieldOptions,
   isFiltered,
   matchesFilters,
+  newCommentsCount,
   NO_VALUE,
   setField,
   statusCounts,
@@ -64,5 +65,21 @@ describe('void filters', () => {
     const f = { ...EMPTY_FILTERS, search: 'floor' };
     expect(rows.filter((r) => matchesFilters(r, f)).map((r) => r.id)).toEqual([3]);
     expect(rows.filter((r) => matchesFilters(r, { ...EMPTY_FILTERS, search: '4' })).map((r) => r.id)).toEqual([4]);
+  });
+
+  it('keeps only voids with new comments, and counts them under the other filters', () => {
+    const withComments = [
+      row(1, { comments: { count: 2, newCount: 1 } }),
+      row(2, { status: 'approved', comments: { count: 3, newCount: 0 } }),
+      row(3, { status: 'approved', comments: { count: 1, newCount: 1 } }),
+      row(4),
+    ];
+    const f = { ...EMPTY_FILTERS, newComments: true };
+
+    expect(isFiltered(f)).toBe(true);
+    expect(withComments.filter((r) => matchesFilters(r, f)).map((r) => r.id)).toEqual([1, 3]);
+    expect(newCommentsCount(withComments, EMPTY_FILTERS)).toBe(2);
+    expect(newCommentsCount(withComments, { ...f, statuses: ['approved'] })).toBe(1);
+    expect(statusCounts(withComments, f)['open for review']).toBe(1);
   });
 });

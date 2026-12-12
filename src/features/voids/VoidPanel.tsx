@@ -28,6 +28,8 @@ export interface VoidPanelProps {
   onStep?: (id: number, delta: 1 | -1) => void;
   /** Where the void is in the list's order (filtered and sorted); null when it is not shown there. */
   stepPosition?: (id: number) => { index: number; total: number } | null;
+  /** Called once the shown void's comments are marked read, with their number. */
+  onCommentsRead?: (voidId: number, count: number) => void;
 }
 
 /** The text of the button that moves a void to `status`. */
@@ -97,6 +99,7 @@ function OneSelected({
   onOpenDetail,
   onStep,
   stepPosition,
+  onCommentsRead,
 }: VoidPanelProps & { row: VoidRow }) {
   const position = stepPosition?.(row.id) ?? null;
   const { detail, loading } = useVoidDetail(repo, row.id, row.status);
@@ -231,7 +234,7 @@ function OneSelected({
         <section className={styles.section} aria-label="Comments">
           <h3 className={styles.sectionTitle}>Comments</h3>
           <div className={styles.comments} data-testid="comment-drawer">
-            <CommentThread repo={repo} voidId={row.id} />
+            <CommentThread repo={repo} voidId={row.id} onRead={onCommentsRead} />
           </div>
         </section>
       )}

@@ -31,6 +31,7 @@ import {
   toggleStatus,
   type VoidFilterState,
 } from '../features/voids/filterState';
+import { useCommentSummary, withComments } from '../features/comments/useCommentSummary';
 import styles from './Viewer.module.css';
 
 /** Why status editing is off when the data source is read-only. */
@@ -181,11 +182,23 @@ export default function Viewer() {
   // The list filters, shared with the 3D view: filtered-out voids are hidden there too, and the
   // status legend over the 3D view toggles the same status filter as the chips above the list.
   const [filters, setFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
-  const legendCounts = useMemo(() => statusCounts(effectiveVoids, filters), [effectiveVoids, filters]);
+
+  // Comment counts per void for the list's Comments column and "New comments" filter (API only).
+  // They go on the list's rows, not on the 3D view's voids, which would rebuild their meshes.
+  const readyRepo = phase.tag === 'ready' ? phase.repo : null;
+  const shownProjectIds = useMemo(
+    () => (selectedProject === null ? projects : projects.filter((p) => p.name === selectedProject)).map((p) => p.id),
+    [projects, selectedProject],
+  );
+  const { summary: commentSummary, markRead: markCommentsRead } = useCommentSummary(readyRepo, shownProjectIds);
+  const listVoids = useMemo(() => withComments(voids, commentSummary), [voids, commentSummary]);
+  const filterVoids = useMemo(() => withComments(effectiveVoids, commentSummary), [effectiveVoids, commentSummary]);
+
+  const legendCounts = useMemo(() => statusCounts(filterVoids, filters), [filterVoids, filters]);
   const hiddenVoidIds = useMemo(() => {
     if (!isFiltered(filters)) return null;
-    return new Set(effectiveVoids.filter((v) => !matchesFilters(v, filters)).map((v) => v.id));
-  }, [effectiveVoids, filters]);
+    return new Set(filterVoids.filter((v) => !matchesFilters(v, filters)).map((v) => v.id));
+  }, [filterVoids, filters]);
 
   // The list's order (after filter and sort), so the panel can step to the previous or next void.
   const [listOrder, setListOrder] = useState<number[]>([]);
@@ -729,7 +742,8 @@ export default function Viewer() {
             </div>
           ) : (
             <VoidGrid
-              rows={voids}
+              rows={listVoids}
+              hasComments={repo.hasComments}
               loading={voidsLoading}
               includeClosed={includeClosed}
               onIncludeClosedChange={(v) => void handleIncludeClosedChange(v)}
@@ -787,6 +801,7 @@ export default function Viewer() {
                 readOnlyReason={READ_ONLY_REASON}
                 onStatusChange={handleStatusChange}
                 onOpenDetail={repo.getVoidDetail ? setDetailId : undefined}
+                onCommentsRead={markCommentsRead}
                 onStep={stepVoid}
                 stepPosition={(id) => {
                   const i = listOrder.indexOf(id);
@@ -807,6 +822,7 @@ export default function Viewer() {
         <VoidDetailView
           repo={repo}
           row={detailRow}
+          onCommentsRead={markCommentsRead}
           projectName={selectedProject}
           canEditStatus={canEditStatus}
           onStatusChange={handleStatusChange}

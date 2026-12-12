@@ -25,6 +25,8 @@ export interface VoidFilterState {
   statuses: ApprovalStatus[];
   /** Per field the values to keep; a field without an entry is not filtered. */
   fields: Partial<Record<FilterField, string[]>>;
+  /** Only voids with comments that are new for the signed-in user. */
+  newComments?: boolean;
 }
 
 export const EMPTY_FILTERS: VoidFilterState = { search: '', statuses: [], fields: {} };
@@ -53,8 +55,13 @@ function matchesSearch(row: VoidRow, search: string): boolean {
 }
 
 /** True when the row passes every filter, leaving out `except` (to count the options of that filter). */
-export function matchesFilters(row: VoidRow, f: VoidFilterState, except?: 'status' | FilterField): boolean {
+export function matchesFilters(
+  row: VoidRow,
+  f: VoidFilterState,
+  except?: 'status' | 'newComments' | FilterField,
+): boolean {
   if (!matchesSearch(row, f.search)) return false;
+  if (except !== 'newComments' && f.newComments && !hasNewComments(row)) return false;
   if (except !== 'status' && f.statuses.length > 0 && !f.statuses.includes(row.status)) return false;
   for (const { field } of FILTER_FIELDS) {
     if (field === except) continue;
@@ -65,7 +72,12 @@ export function matchesFilters(row: VoidRow, f: VoidFilterState, except?: 'statu
 }
 
 export function isFiltered(f: VoidFilterState): boolean {
-  return f.search.trim() !== '' || f.statuses.length > 0 || Object.values(f.fields).some((v) => v !== undefined);
+  return (
+    f.search.trim() !== '' ||
+    f.statuses.length > 0 ||
+    f.newComments === true ||
+    Object.values(f.fields).some((v) => v !== undefined)
+  );
 }
 
 /** Voids per status among the rows that pass the other filters. */
@@ -73,6 +85,15 @@ export function statusCounts(rows: VoidRow[], f: VoidFilterState): Record<Approv
   const counts = Object.fromEntries(APPROVAL_STATUSES.map((s) => [s, 0])) as Record<ApprovalStatus, number>;
   for (const r of rows) if (matchesFilters(r, f, 'status')) counts[r.status] += 1;
   return counts;
+}
+
+export function hasNewComments(row: VoidRow): boolean {
+  return (row.comments?.newCount ?? 0) > 0;
+}
+
+/** Voids with new comments among the rows that pass the other filters. */
+export function newCommentsCount(rows: VoidRow[], f: VoidFilterState): number {
+  return rows.filter((r) => hasNewComments(r) && matchesFilters(r, f, 'newComments')).length;
 }
 
 /** The values of a field with their counts among the rows that pass the other filters, most common first. */

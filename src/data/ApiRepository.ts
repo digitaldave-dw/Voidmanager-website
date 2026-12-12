@@ -23,6 +23,7 @@ import type {
   StatusChangeResult,
   CommentThread,
   VoidComment,
+  VoidCommentSummary,
   VoidDetail,
   VoidHistoryEntry,
   VoidRepository,
@@ -154,6 +155,18 @@ export class ApiRepository implements VoidRepository {
     });
   }
 
+  getCommentSummary(projectId: number): Promise<VoidCommentSummary[]> {
+    return this.get<VoidCommentSummary[]>(`/api/projects/${projectId}/comment-summary`);
+  }
+
+  async markCommentsRead(voidId: number, upToCommentId: number): Promise<void> {
+    await this.send<void>(`/api/voids/${voidId}/comments/read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upToCommentId }),
+    });
+  }
+
   private get<T>(path: string): Promise<T> {
     return this.send<T>(path, { headers: { Accept: 'application/json' } });
   }
@@ -171,6 +184,7 @@ export class ApiRepository implements VoidRepository {
       const problem = (await response.json().catch(() => null)) as { detail?: string; title?: string } | null;
       throw new ApiError(response.status, path, problem?.detail ?? problem?.title ?? response.statusText);
     }
+    if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
 }
