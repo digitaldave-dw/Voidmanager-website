@@ -116,6 +116,8 @@ function StatusCell({ value }: ICellRendererParams<VoidRow, ApprovalStatus>) {
 
 /** Columns hidden by default: the list is narrow; the void panel shows the rest. */
 const HIDDEN_BY_DEFAULT = new Set(['type', 'assignedTo', 'size', 'thickness', 'locX', 'locY', 'locZ', 'externalId']);
+/** Columns hidden by default when the list is wide (docked under the 3D view). */
+const HIDDEN_WHEN_WIDE = new Set(['locX', 'locY', 'locZ', 'externalId']);
 
 /** Human-readable label for each column ID (used in column chooser). */
 export const COLUMN_LABELS: Record<string, string> = {
@@ -436,6 +438,10 @@ export interface VoidGridProps {
   readOnlyReason?: string;
   /** Shown between the filters and the grid: the outcome of a save, the reject form. */
   notices?: ReactNode;
+  /** Extra controls at the right of the title row, such as where the list is docked. */
+  headerActions?: ReactNode;
+  /** True when the list spans the full width (docked under the 3D view): more columns are shown. */
+  wide?: boolean;
 }
 
 const DEFAULT_READ_ONLY_REASON = 'Read-only: status changes cannot be saved from this source.';
@@ -454,6 +460,8 @@ export default function VoidGrid({
   readOnlyReason = DEFAULT_READ_ONLY_REASON,
   savesStatus = false,
   notices,
+  headerActions,
+  wide = false,
 }: VoidGridProps) {
   const gridRef = useRef<AgGridReact<VoidRow>>(null);
   const theme = useTheme();
@@ -461,12 +469,12 @@ export default function VoidGrid({
     () =>
       buildColumnDefs(canEditStatus).map((c) => ({
         ...c,
-        hide: HIDDEN_BY_DEFAULT.has(c.colId ?? ''),
+        hide: (wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT).has(c.colId ?? ''),
         ...(FILTERABLE.has(c.colId ?? '') || c.colId === 'status'
           ? { headerComponentParams: { innerHeaderComponent: FilterHeader } }
           : {}),
       })),
-    [canEditStatus],
+    [canEditStatus, wide],
   );
   const summary = useMemo(() => buildSummary(rows), [rows]);
 
@@ -534,9 +542,18 @@ export default function VoidGrid({
   const [visibleCols, setVisibleCols] = useState<Set<string>>(
     () =>
       new Set(
-        Object.keys(COLUMN_LABELS).filter((colId) => !HIDDEN_BY_DEFAULT.has(colId)),
+        Object.keys(COLUMN_LABELS).filter((colId) => !(wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT).has(colId)),
       ),
   );
+  // Moving the list between beside and under the 3D view resets the columns to that layout's
+  // defaults (the column definitions carry the same "hide", so the grid follows).
+  const firstWide = useRef(wide);
+  useEffect(() => {
+    if (firstWide.current === wide) return;
+    firstWide.current = wide;
+    const hidden = wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT;
+    setVisibleCols(new Set(Object.keys(COLUMN_LABELS).filter((colId) => !hidden.has(colId))));
+  }, [wide]);
 
   const defaultColDef = useMemo<ColDef>(
     () => ({
@@ -650,6 +667,7 @@ export default function VoidGrid({
             includeClosed={includeClosed}
             onIncludeClosedChange={onIncludeClosedChange}
           />
+          {headerActions}
         </div>
       </div>
       <VoidFilters

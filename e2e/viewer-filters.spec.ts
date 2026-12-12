@@ -42,3 +42,29 @@ test('the Level header filter narrows the list and marks the column', async ({ p
   await expect(header.getByTestId('header-filter-dot')).toHaveCount(0);
   await expect(page.locator('[data-testid="filter-token"]')).toHaveCount(0);
 });
+
+test('the void list can be docked under the 3D view and back', async ({ page }) => {
+  await page.goto('/#/viewer');
+  await page.evaluate(() => localStorage.removeItem('vm.listDock'));
+  await page.getByTestId('api-connect').click();
+  await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId('project-select').selectOption({ label: PROJECT });
+  await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({ timeout: 30_000 });
+
+  const workspace = page.getByTestId('workspace');
+  await expect(workspace).toHaveAttribute('data-dock', 'side');
+  await page.getByTestId('dock-bottom').click();
+  await expect(workspace).toHaveAttribute('data-dock', 'bottom');
+  await expect(page.getByTestId('dock-bottom')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('split-divider')).toHaveAttribute('aria-orientation', 'horizontal');
+
+  // Under the 3D view the list spans the width, so more columns are shown.
+  await expect(page.locator('.ag-header-cell[col-id="assignedTo"]')).toBeVisible();
+  // The choice is remembered.
+  expect(await page.evaluate(() => localStorage.getItem('vm.listDock'))).toBe('bottom');
+
+  await page.getByTestId('dock-side').click();
+  await expect(workspace).toHaveAttribute('data-dock', 'side');
+  await expect(page.locator('.ag-header-cell[col-id="assignedTo"]')).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('vm.listDock'));
+});

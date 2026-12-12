@@ -62,6 +62,24 @@ export default function VoidFilters({ rows, value, onChange, menu, anchor, onMen
     setMenuPos({ left: Math.min(Math.max(12, anchor.left - box.left - 8), maxLeft), top: anchor.bottom - box.top + 4 });
   }, [anchor, menu]);
 
+  // When the menu would run off the bottom of the screen (the list docked under the 3D view),
+  // it opens upwards from the top of the filter bar instead.
+  const [flipUp, setFlipUp] = useState(false);
+  useLayoutEffect(() => {
+    setFlipUp(false);
+  }, [anchor, menu]);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (flipUp || !menu || !bar) return;
+    const el = bar.querySelector<HTMLElement>(`.${styles.menu}`);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > window.innerHeight - 8 && bar.getBoundingClientRect().top - r.height > 8) setFlipUp(true);
+  });
+  const placed: CSSProperties | undefined = flipUp
+    ? { left: menuPos?.left, top: 'auto', bottom: 'calc(100% + 4px)' }
+    : menuPos;
+
   // Close the menu on Escape or a click outside the filter bar.
   useEffect(() => {
     if (menu === null) return;
@@ -166,7 +184,7 @@ export default function VoidFilters({ rows, value, onChange, menu, anchor, onMen
       </div>
 
       {menu === 'add' && (
-        <div className={styles.menu} style={menuPos} role="menu" aria-label="Add a filter">
+        <div className={styles.menu} style={placed} role="menu" aria-label="Add a filter">
           {unusedFields.map(({ field, label }) => (
             <button key={field} type="button" role="menuitem" className={styles.menuItem} onClick={() => setMenu(field)}>
               {label}
@@ -177,7 +195,7 @@ export default function VoidFilters({ rows, value, onChange, menu, anchor, onMen
       {menu !== null && menu !== 'add' && (
         <FieldMenu
           key={menu}
-          style={menuPos}
+          style={placed}
           rows={rows}
           filters={value}
           field={menu}

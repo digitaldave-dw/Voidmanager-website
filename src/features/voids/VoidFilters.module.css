@@ -13,6 +13,20 @@
   align-items: center;
 }
 
+/* A wide list (docked under the 3D view): search, status chips and filters on one row */
+@container (min-width: 900px) {
+  .bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+
+  .searchRow {
+    flex: 0 1 320px;
+  }
+}
+
 .searchIcon {
   position: absolute;
   left: 0.6rem;

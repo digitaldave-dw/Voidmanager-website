@@ -200,19 +200,41 @@ export default function Viewer() {
     return Number.isFinite(saved) && saved >= 300 ? saved : 460;
   });
 
+  // Where the void list is docked: beside the 3D view (left) or under it (bottom).
+  const [listDock, setListDock] = useState<ListDock>(() =>
+    localStorage.getItem('vm.listDock') === 'bottom' ? 'bottom' : 'side',
+  );
+  // Height of the list when docked at the bottom.
+  const [listHeight, setListHeight] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('vm.listHeight'));
+    return Number.isFinite(saved) && saved >= 200 ? saved : 340;
+  });
+
   useEffect(() => {
     localStorage.setItem('vm.listWidth', String(Math.round(listWidth)));
   }, [listWidth]);
+  useEffect(() => {
+    localStorage.setItem('vm.listHeight', String(Math.round(listHeight)));
+  }, [listHeight]);
+  useEffect(() => {
+    localStorage.setItem('vm.listDock', listDock);
+  }, [listDock]);
 
-  // Drag the divider: list width = distance from the workspace's left edge to the pointer,
-  // clamped so neither pane collapses.
+  // Drag the divider: beside the 3D view the list width is the distance from the workspace's
+  // left edge to the pointer; at the bottom the list height is the distance from the pointer
+  // to the workspace's bottom edge. Both are clamped so neither pane collapses.
   const startSplitDrag = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
     const shell = shellRef.current;
     if (!shell) return;
+    const bottom = shell.dataset.dock === 'bottom';
     const onMove = (ev: PointerEvent) => {
       const rect = shell.getBoundingClientRect();
-      setListWidth(Math.max(300, Math.min(rect.width - 420, ev.clientX - rect.left)));
+      if (bottom) {
+        setListHeight(Math.max(200, Math.min(rect.height - 220, rect.bottom - ev.clientY)));
+      } else {
+        setListWidth(Math.max(300, Math.min(rect.width - 420, ev.clientX - rect.left)));
+      }
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -631,9 +653,19 @@ export default function Viewer() {
         )}
       </TopBar>
 
-      <div className={styles.workspace} ref={shellRef}>
-        {/* Void list (resizable width) */}
-        <div className={styles.listPane} style={{ width: listWidth }}>
+      {/* The list comes first in the DOM in both layouts (CSS puts it under the 3D view when
+          docked at the bottom), so switching never remounts the 3D viewer. */}
+      <div
+        className={listDock === 'bottom' ? `${styles.workspace} ${styles.workspaceBottom}` : styles.workspace}
+        ref={shellRef}
+        data-dock={listDock}
+        data-testid="workspace"
+      >
+        {/* Void list (resizable width, or height when docked at the bottom) */}
+        <div
+          className={styles.listPane}
+          style={listDock === 'bottom' ? { height: listHeight } : { width: listWidth }}
+        >
           {voidsError ? (
             <>
               {notices && <div className={styles.paneNotices}>{notices}</div>}
@@ -664,6 +696,8 @@ export default function Viewer() {
               savesStatus={savesStatus}
               readOnlyReason={READ_ONLY_REASON}
               notices={notices}
+              headerActions={<DockToggle dock={listDock} onChange={setListDock} />}
+              wide={listDock === 'bottom'}
             />
           )}
         </div>
@@ -672,7 +706,7 @@ export default function Viewer() {
         <div
           className={styles.divider}
           role="separator"
-          aria-orientation="vertical"
+          aria-orientation={listDock === 'bottom' ? 'horizontal' : 'vertical'}
           aria-label="Resize the void list and the 3D view"
           data-testid="split-divider"
           onPointerDown={startSplitDrag}
@@ -717,6 +751,44 @@ export default function Viewer() {
           onClose={() => setDetailId(null)}
         />
       )}
+    </div>
+  );
+}
+
+type ListDock = 'side' | 'bottom';
+
+/** Two small buttons in the list header: dock the void list beside the 3D view or under it. */
+function DockToggle({ dock, onChange }: { dock: ListDock; onChange: (dock: ListDock) => void }) {
+  return (
+    <div className={styles.dockToggle} role="group" aria-label="Where the void list is shown">
+      <button
+        type="button"
+        className={dock === 'side' ? styles.dockBtnOn : styles.dockBtn}
+        aria-pressed={dock === 'side'}
+        title="List beside the 3D view"
+        aria-label="List beside the 3D view"
+        data-testid="dock-side"
+        onClick={() => onChange('side')}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" />
+          <rect x="2.5" y="3.5" width="4.5" height="9" rx="0.5" fill="currentColor" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className={dock === 'bottom' ? styles.dockBtnOn : styles.dockBtn}
+        aria-pressed={dock === 'bottom'}
+        title="List under the 3D view"
+        aria-label="List under the 3D view"
+        data-testid="dock-bottom"
+        onClick={() => onChange('bottom')}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" />
+          <rect x="2.5" y="8" width="11" height="4.5" rx="0.5" fill="currentColor" />
+        </svg>
+      </button>
     </div>
   );
 }

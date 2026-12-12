@@ -73,6 +73,74 @@
   background: var(--accent);
 }
 
+/* List docked under the 3D view: the list stays first in the DOM, column-reverse puts it last */
+.workspaceBottom {
+  flex-direction: column-reverse;
+}
+
+.workspaceBottom .listPane {
+  min-width: 0;
+  min-height: 200px;
+  /* Lets a filter menu open upwards over the 3D view when there is no room below it */
+  overflow: visible;
+}
+
+.workspaceBottom .divider {
+  width: auto;
+  height: 6px;
+  border-left: none;
+  border-top: 1px solid var(--divider);
+  cursor: row-resize;
+}
+
+.workspaceBottom .divider::after {
+  width: 36px;
+  height: 2px;
+}
+
+.workspaceBottom .threeDPane {
+  min-height: 0;
+  z-index: 0;
+}
+
+/* Dock toggle in the list header */
+.dockToggle {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.dockBtn,
+.dockBtnOn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.dockBtn + .dockBtn,
+.dockBtn + .dockBtnOn,
+.dockBtnOn + .dockBtn {
+  border-left: 1px solid var(--border);
+}
+
+.dockBtn:hover {
+  color: var(--text);
+  background: var(--glass-hover);
+}
+
+.dockBtnOn {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 .projectLabel {
   display: flex;
   align-items: center;

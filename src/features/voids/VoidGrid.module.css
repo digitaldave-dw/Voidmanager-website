@@ -5,6 +5,8 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  /* The filter bar lays itself out in one row when the list is wide */
+  container-type: inline-size;
 }
 
 /* Header above the filters */
