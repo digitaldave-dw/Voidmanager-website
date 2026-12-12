@@ -71,6 +71,7 @@ const sharedParams = {
 
 const darkTheme = themeQuartz.withParams({
   ...sharedParams,
+  browserColorScheme: 'dark', // dark native scrollbars and form controls inside the grid
   backgroundColor: '#0e1a28',
   foregroundColor: '#e6edf5',
   borderColor: '#1f3550',
@@ -84,6 +85,7 @@ const darkTheme = themeQuartz.withParams({
 
 const lightTheme = themeQuartz.withParams({
   ...sharedParams,
+  browserColorScheme: 'light',
   backgroundColor: '#ffffff',
   foregroundColor: '#14202e',
   borderColor: '#e1e7ee',
