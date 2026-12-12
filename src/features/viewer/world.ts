@@ -18,7 +18,9 @@
 import * as THREE from 'three';
 import * as OBC from '@thatopen/components';
 import type { VoidRow } from '../../data/VoidRepository';
-import { buildVoidMeshes, setVoidHighlight, setVoidsHidden, setVoidsXray } from './voidMeshes';
+import { buildVoidMeshes, setVoidHighlight, setVoidsHidden, setVoidsXray, voidPlacement } from './voidMeshes';
+import { readProjectOrigin, type ProjectOrigin } from '../../lib/ifcOrigin';
+import type { SavedModel } from '../config/configStore';
 import { boxesNear, sphereFromBox, unionBoxes } from './boxUtils';
 import {
   chooseNearestHit,
@@ -86,13 +88,13 @@ export interface WorldController {
    * Used by M6 config caching to avoid re-parsing IFC on restore.
    * Returns an empty array if no models are loaded.
    */
-  exportLoadedModels(): Promise<{ id: string; bytes: Uint8Array }[]>;
+  exportLoadedModels(): Promise<SavedModel[]>;
   /**
    * Load a pre-converted fragments buffer directly (NO IFC re-parse).
    * Adds the model to the scene, fits the camera, and rebuilds the IfcIndex —
-   * same post-conditions as loadIfc.
+   * same post-conditions as loadIfc. `origin` is the project origin read from the model's IFC.
    */
-  loadFragmentModel(id: string, bytes: Uint8Array): Promise<LoadedModel>;
+  loadFragmentModel(id: string, bytes: Uint8Array, origin?: ProjectOrigin | null): Promise<LoadedModel>;
   /**
    * Set (or replace) the void meshes in the scene.
    * Clears any previously built group, builds new meshes, and adds them.
@@ -394,6 +396,20 @@ export async function createWorldController(container: HTMLDivElement): Promise<
    */
   let coordinationOffset: THREE.Vector3 | null = null;
 
+  /**
+   * The project origin of each loaded model, read from its IFC. Void positions are in project
+   * coordinates; the first model's origin places them in the file's coordinates (see voidPlacement).
+   */
+  const projectOrigins = new Map<string, ProjectOrigin | null>();
+  let projectOrigin: ProjectOrigin | null = null;
+
+  /** Put the void group where the first model's project origin is, after web-ifc's shift. */
+  function placeVoidGroup(): void {
+    if (!voidGroup) return;
+    voidPlacement(coordinationOffset, projectOrigin).decompose(voidGroup.position, voidGroup.quaternion, voidGroup.scale);
+    voidGroup.updateMatrixWorld(true);
+  }
+
   /** Current IfcIndex (null until an IFC is loaded). */
   let ifcIndex: IfcIndex | null = null;
 
@@ -415,6 +431,8 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     // model). Required for federated IFC files from the same project to overlay.
     const started = performance.now();
     const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
+    // Read before loading: the loader may hand the buffer to a worker.
+    const origin = readProjectOrigin(bytes);
     const model = await ifcLoader.load(bytes, true, name, {
       instanceCallback: addMissingElementClasses,
       processData: {
@@ -432,6 +450,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     console.debug(`[world] ${name}: converted and in the scene after ${seconds()} s`);
     const modelId = model.modelId ?? name;
     loadedModels.set(modelId, name);
+    projectOrigins.set(modelId, origin);
     nonPickableIds.delete(modelId);
 
     // On the first model, record the web-ifc coordination matrix translation so
@@ -451,8 +470,9 @@ export async function createWorldController(container: HTMLDivElement): Promise<
         model.object.matrix.decompose(pos, new THREE.Quaternion(), new THREE.Vector3());
         coordinationOffset = pos.clone();
       }
-      console.debug('[world] coordinationOffset:', coordinationOffset);
-      if (voidGroup) voidGroup.position.copy(coordinationOffset);
+      projectOrigin = origin;
+      console.debug('[world] coordinationOffset:', coordinationOffset, 'project origin:', projectOrigin);
+      placeVoidGroup();
     }
 
     // Count elements via FragmentsModel.getLocalIds() → Promise<number[]>
@@ -563,9 +583,9 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     voidMeshMap = byVoidId;
     setVoidsXray(voidGroup, voidXray);
     setVoidsHidden(voidMeshMap, hiddenVoids);
-    // Apply coordination offset so void meshes stay co-located with IFC geometry.
-    if (coordinationOffset) voidGroup.position.copy(coordinationOffset);
+    // Place the voids by the model's project origin and web-ifc's shift, so they land in the model.
     world.scene.three.add(voidGroup);
+    placeVoidGroup();
 
     // Precompute void→element matches if an IFC model is already loaded
     if (ifcIndex) {
@@ -1008,15 +1028,15 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     return results;
   }
 
-  async function exportLoadedModels(): Promise<{ id: string; bytes: Uint8Array }[]> {
-    const result: { id: string; bytes: Uint8Array }[] = [];
+  async function exportLoadedModels(): Promise<SavedModel[]> {
+    const result: SavedModel[] = [];
     for (const [modelId] of loadedModels) {
       try {
         const model = fragments.list.get(modelId);
         if (!model) continue;
         // API confirmed via Context7: model.getBuffer(false) → ArrayBuffer (compressed)
         const buffer = await model.getBuffer(false);
-        result.push({ id: modelId, bytes: new Uint8Array(buffer) });
+        result.push({ id: modelId, bytes: new Uint8Array(buffer), origin: projectOrigins.get(modelId) ?? null });
       } catch (e) {
         console.warn('[world] exportLoadedModels failed for', modelId, e);
       }
@@ -1024,13 +1044,14 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     return result;
   }
 
-  async function loadFragmentModel(id: string, bytes: Uint8Array): Promise<LoadedModel> {
+  async function loadFragmentModel(id: string, bytes: Uint8Array, origin: ProjectOrigin | null = null): Promise<LoadedModel> {
     // API confirmed via Context7: fragments.core.load(ArrayBuffer, { modelId })
     // The fragments.list.onItemSet handler wires scene attachment + camera.
     const model = await fragments.core.load(bytes.buffer as ArrayBuffer, { modelId: id });
 
     const resolvedId = model.modelId ?? id;
     loadedModels.set(resolvedId, id);
+    projectOrigins.set(resolvedId, origin);
     nonPickableIds.delete(resolvedId);
 
     // Fragment models (cache restore) have the coordination offset baked into their
@@ -1045,7 +1066,8 @@ export async function createWorldController(container: HTMLDivElement): Promise<
         model.object.matrix.decompose(pos, new THREE.Quaternion(), new THREE.Vector3());
         coordinationOffset = pos.clone();
       }
-      if (voidGroup) voidGroup.position.copy(coordinationOffset);
+      projectOrigin = origin;
+      placeVoidGroup();
     }
 
     let elementCount = 0;
@@ -1101,6 +1123,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
   function dispose(): void {
     loadedModels.clear();
+    projectOrigins.clear();
     nonPickableIds.clear();
     highlightedElements.clear();
     // Capture the canvas before tearing components down.

@@ -18,7 +18,7 @@ import { ApiError, ApiRepository } from '../data/ApiRepository';
 import { FormaApi, takeSignInResult } from '../data/FormaApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
-import { saveConfig, getMostRecent } from '../features/config/configStore';
+import { saveConfig, getMostRecent, type SavedModel } from '../features/config/configStore';
 import { clear as clearSelection, setSelection, useSelection } from '../store/selectionStore';
 import VoidPanel from '../features/voids/VoidPanel';
 import VoidDetailView from '../features/voids/VoidDetailView';
@@ -235,7 +235,7 @@ export default function Viewer() {
   const [restoring, setRestoring] = useState(false);
 
   // M6: fragment models awaiting restore once the 3D viewer is mounted + ready.
-  const [pendingModels, setPendingModels] = useState<{ id: string; bytes: Uint8Array }[]>([]);
+  const [pendingModels, setPendingModels] = useState<SavedModel[]>([]);
 
   // M8: resizable list/3D split: width of the void list in px (the 3D view takes the rest).
   const shellRef = useRef<HTMLDivElement>(null);
@@ -337,7 +337,7 @@ export default function Viewer() {
       try {
         for (const m of pendingModels) {
           if (cancelled) return;
-          await viewer.loadFragments(m.id, m.bytes);
+          await viewer.loadFragments(m.id, m.bytes, m.origin);
         }
         if (!cancelled) setConfigStatus(`Restored ${pendingModels.length} model(s)`);
       } catch (e) {

@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import {
+  voidPlacement,
   buildVoidMeshes,
   setVoidHighlight,
   setVoidsHidden,
@@ -305,5 +306,27 @@ describe('setVoidsXray', () => {
     setVoidsHidden(byVoidId, new Set());
     expect(byVoidId.get(2)!.visible).toBe(true);
     expect(markers.geometry.index).toBeNull();
+  });
+});
+
+describe('voidPlacement', () => {
+  // A point 1 m east and 2 m north of the project origin, 3 m up (project coordinates, Z up).
+  const point = () => new THREE.Vector3(1, 2, 3);
+
+  it('turns Z-up into Y-up and applies the shift when there is no project origin', () => {
+    const p = point().applyMatrix4(voidPlacement(new THREE.Vector3(10, 20, 30), null));
+    expect(p.x).toBeCloseTo(11, 9);
+    expect(p.y).toBeCloseTo(23, 9); // Z up becomes Y up
+    expect(p.z).toBeCloseTo(28, 9); // Y becomes -Z
+  });
+
+  it('moves and turns project coordinates by the site placement', () => {
+    // Project origin at (1000, 2000, 5) m in the file, project X along file Y (turned 90 degrees).
+    const origin = { location: [1000, 2000, 5] as [number, number, number], xAxis: [0, 1, 0] as [number, number, number], zAxis: [0, 0, 1] as [number, number, number] };
+    const p = point().applyMatrix4(voidPlacement(new THREE.Vector3(-1000, 0, 2000), origin));
+    // In the file: (1000 - 2, 2000 + 1, 5 + 3) = (998, 2001, 8); Y-up: (998, 8, -2001); shifted.
+    expect(p.x).toBeCloseTo(-2, 9);
+    expect(p.y).toBeCloseTo(8, 9);
+    expect(p.z).toBeCloseTo(-1, 9);
   });
 });

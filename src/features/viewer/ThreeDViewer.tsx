@@ -23,6 +23,8 @@ import FormaPicker from '../forma/FormaPicker';
 import { rememberModels, type FormaApi, type FormaModelRef } from '../../data/FormaApi';
 import { SCENE_BACKGROUND, useTheme } from '../../theme/theme';
 import styles from './ThreeDViewer.module.css';
+import type { SavedModel } from '../config/configStore';
+import type { ProjectOrigin } from '../../lib/ifcOrigin';
 
 /** localStorage key remembering whether the side panel is open. */
 const PANEL_KEY = 'vm.viewer.sidePanel';
@@ -46,10 +48,10 @@ type ViewerStatus =
 // ---------------------------------------------------------------------------
 
 export interface ThreeDViewerHandle {
-  /** Serialize all loaded fragment models to { id, bytes } pairs. */
-  exportModels(): Promise<{ id: string; bytes: Uint8Array }[]>;
-  /** Load a pre-converted fragments buffer (no IFC re-parse). */
-  loadFragments(id: string, bytes: Uint8Array): Promise<void>;
+  /** Serialize all loaded fragment models, each with the project origin read from its IFC. */
+  exportModels(): Promise<SavedModel[]>;
+  /** Load a pre-converted fragments buffer (no IFC re-parse), with its IFC's project origin. */
+  loadFragments(id: string, bytes: Uint8Array, origin?: ProjectOrigin | null): Promise<void>;
   /** True if at least one fragment model is currently loaded. */
   hasModels(): boolean;
 }
@@ -150,7 +152,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         if (!ctrl) return [];
         return ctrl.exportLoadedModels();
       },
-      async loadFragments(id: string, bytes: Uint8Array) {
+      async loadFragments(id: string, bytes: Uint8Array, origin?: ProjectOrigin | null) {
         // World init is async; if a restore fires before it finishes, wait for it
         // rather than silently dropping the model (no setTimeout race).
         if (!controllerRef.current && initPromiseRef.current) {
@@ -160,7 +162,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
         if (!ctrl) return;
         setStatus({ tag: 'loading', percent: 100 });
         try {
-          const model = await ctrl.loadFragmentModel(id, bytes);
+          const model = await ctrl.loadFragmentModel(id, bytes, origin);
           loadedNamesRef.current.add(id);
           setStatus({ tag: 'loaded', model });
         } catch (e) {
