@@ -1,11 +1,11 @@
 /**
- * Viewer page — /viewer route.
+ * Viewer page, /viewer route.
  *
- * Layout: 3D view placeholder on top, void datagrid below (stacked).
- * Read-only v1: DB loading, project selector, read-only void grid.
- * Write-back (status editing, close/reopen) deferred to M2+.
+ * Layout: the void list on the left (resizable), the 3D view in the middle and the selected
+ * void on the right (status, next step, properties, comments). "Detail and history" opens over
+ * the viewer, which keeps its state underneath.
  *
- * M6: IndexedDB config caching — save/restore session without re-picking files.
+ * M6: IndexedDB config caching: save and restore a session without picking the files again.
  */
 
 import { useCallback, useMemo, useState, useRef, useEffect } from 'react';
@@ -19,8 +19,9 @@ import { FormaApi, takeSignInResult } from '../data/FormaApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
 import { saveConfig, getMostRecent } from '../features/config/configStore';
-import { clear as clearSelection, useSelection } from '../store/selectionStore';
-import CommentThread from '../features/comments/CommentThread';
+import { clear as clearSelection, setSelection, useSelection } from '../store/selectionStore';
+import VoidPanel from '../features/voids/VoidPanel';
+import VoidDetailView from '../features/voids/VoidDetailView';
 import styles from './Viewer.module.css';
 
 /** Why status editing is off when the data source is read-only. */
@@ -86,17 +87,10 @@ export default function Viewer() {
   const [rejectReason, setRejectReason] = useState('');
   const savesStatus = phase.tag === 'ready' && phase.repo.savesStatus;
 
-  // Comments of the one selected void, for sources that have them (the API).
+  // The selected voids, shown in the panel on the right; "Detail and history" for one of them.
   const selection = useSelection();
   const selectedVoidIds = selection.refs.flatMap((r) => (r.kind === 'void' ? [r.voidId] : []));
-  const commentPanel =
-    phase.tag !== 'ready' || !phase.repo.hasComments ? undefined : selectedVoidIds.length === 1 ? (
-      <CommentThread repo={phase.repo} voidId={selectedVoidIds[0]} />
-    ) : (
-      <p className={styles.commentHint} data-testid="comment-hint">
-        {selectedVoidIds.length === 0 ? 'Select a void to see its comments.' : 'Select one void to see its comments.'}
-      </p>
-    );
+  const [detailId, setDetailId] = useState<number | null>(null);
 
   const setVoidStatus = useCallback((id: number, status: ApprovalStatus) => {
     // A new object per changed row, so the grid (getRowId) and the 3D view re-render it.
@@ -199,27 +193,48 @@ export default function Viewer() {
   // M6: fragment models awaiting restore once the 3D viewer is mounted + ready.
   const [pendingModels, setPendingModels] = useState<{ id: string; bytes: Uint8Array }[]>([]);
 
-  // M8: resizable 3D/grid split — grid pane height in px (3D pane takes the rest).
+  // M8: resizable list/3D split: width of the void list in px (the 3D view takes the rest).
   const shellRef = useRef<HTMLDivElement>(null);
-  const [gridHeight, setGridHeight] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('vm.gridHeight'));
-    return Number.isFinite(saved) && saved > 80 ? saved : 280;
+  const [listWidth, setListWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('vm.listWidth'));
+    return Number.isFinite(saved) && saved >= 300 ? saved : 460;
+  });
+
+  // Where the void list is docked: beside the 3D view (left) or under it (bottom).
+  const [listDock, setListDock] = useState<ListDock>(() =>
+    localStorage.getItem('vm.listDock') === 'bottom' ? 'bottom' : 'side',
+  );
+  // Height of the list when docked at the bottom.
+  const [listHeight, setListHeight] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('vm.listHeight'));
+    return Number.isFinite(saved) && saved >= 200 ? saved : 340;
   });
 
   useEffect(() => {
-    localStorage.setItem('vm.gridHeight', String(Math.round(gridHeight)));
-  }, [gridHeight]);
+    localStorage.setItem('vm.listWidth', String(Math.round(listWidth)));
+  }, [listWidth]);
+  useEffect(() => {
+    localStorage.setItem('vm.listHeight', String(Math.round(listHeight)));
+  }, [listHeight]);
+  useEffect(() => {
+    localStorage.setItem('vm.listDock', listDock);
+  }, [listDock]);
 
-  // Drag the divider: grid height = distance from pointer to the shell's bottom,
-  // clamped so neither pane collapses.
+  // Drag the divider: beside the 3D view the list width is the distance from the workspace's
+  // left edge to the pointer; at the bottom the list height is the distance from the pointer
+  // to the workspace's bottom edge. Both are clamped so neither pane collapses.
   const startSplitDrag = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
     const shell = shellRef.current;
     if (!shell) return;
+    const bottom = shell.dataset.dock === 'bottom';
     const onMove = (ev: PointerEvent) => {
       const rect = shell.getBoundingClientRect();
-      const fromBottom = rect.bottom - ev.clientY;
-      setGridHeight(Math.max(120, Math.min(rect.height - 160, fromBottom)));
+      if (bottom) {
+        setListHeight(Math.max(200, Math.min(rect.height - 220, rect.bottom - ev.clientY)));
+      } else {
+        setListWidth(Math.max(300, Math.min(rect.width - 420, ev.clientX - rect.left)));
+      }
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -522,8 +537,66 @@ export default function Viewer() {
   }
 
   // phase.tag === 'ready'
+  const repo = phase.repo;
+  const canEditStatus = canWriteBack || savesStatus;
+  const detailRow = detailId === null ? null : effectiveVoids.find((v) => v.id === detailId) ?? null;
+
+  // Shown above the list: the reject form and the outcome of the last save.
+  const notices =
+    pendingRejects.length > 0 || statusNotice ? (
+      <>
+        {pendingRejects.length > 0 && (
+          <form
+            className={styles.rejectBar}
+            data-testid="reject-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmReject();
+            }}
+          >
+            <label htmlFor="reject-reason">Why reject {describeVoids(pendingRejects)}?</label>
+            <input
+              id="reject-reason"
+              data-testid="reject-reason"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Reason, shown in the history"
+              maxLength={255}
+              autoFocus
+            />
+            <div className={styles.rejectActions}>
+              <button type="button" className={styles.ghostBtn} data-testid="reject-cancel" onClick={cancelReject}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={styles.dangerBtn}
+                data-testid="reject-confirm"
+                disabled={rejectReason.trim() === ''}
+              >
+                Reject
+              </button>
+            </div>
+          </form>
+        )}
+        {statusNotice && (
+          <div
+            className={`${styles.statusNotice} ${styles[`statusNotice_${statusNotice.kind}`]}`}
+            data-testid="status-notice"
+            data-kind={statusNotice.kind}
+            role={statusNotice.kind === 'error' ? 'alert' : 'status'}
+          >
+            <span>{statusNotice.text}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setStatusNotice(null)}>
+              ×
+            </button>
+          </div>
+        )}
+      </>
+    ) : null;
+
   return (
-    <div className={styles.viewerShell} ref={shellRef}>
+    <div className={styles.viewerShell}>
       {/* Visually-hidden page heading for accessibility and test selectors */}
       <h1 className={styles.srOnly}>Viewer</h1>
 
@@ -548,7 +621,7 @@ export default function Viewer() {
           </label>
         )}
         <span
-          className={canWriteBack || savesStatus ? styles.badgeWritable : styles.badgeReadonly}
+          className={canEditStatus ? styles.badgeWritable : styles.badgeReadonly}
           data-testid="source-badge"
           title={
             savesStatus
@@ -580,107 +653,142 @@ export default function Viewer() {
         )}
       </TopBar>
 
-      {/* 3D viewer — M2 Stage B2 (dominant pane, takes remaining height) */}
-      <div className={styles.threeDPane}>
-        <ThreeDViewer
-          ref={viewerRef}
-          voids={effectiveVoids}
-          comments={commentPanel}
-          forma={
-            formaApi && phase.repo instanceof ApiRepository
-              ? { api: formaApi, project: selectedProject, openOnMount: formaOpenOnMount }
-              : undefined
-          }
-        />
-      </div>
-
-      {/* Draggable divider — resize the 3D/grid split */}
+      {/* The list comes first in the DOM in both layouts (CSS puts it under the 3D view when
+          docked at the bottom), so switching never remounts the 3D viewer. */}
       <div
-        className={styles.divider}
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize 3D view and grid"
-        data-testid="split-divider"
-        onPointerDown={startSplitDrag}
-      />
-
-      {/* Void grid (resizable height) */}
-      <div className={styles.gridPane} style={{ height: gridHeight, flex: '0 0 auto' }}>
-        {pendingRejects.length > 0 && (
-          <form
-            className={styles.rejectBar}
-            data-testid="reject-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              confirmReject();
-            }}
-          >
-            <label htmlFor="reject-reason">Why reject {describeVoids(pendingRejects)}?</label>
-            <input
-              id="reject-reason"
-              data-testid="reject-reason"
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="Reason, shown in the history"
-              maxLength={255}
-              autoFocus
-            />
-            <button type="submit" data-testid="reject-confirm" disabled={rejectReason.trim() === ''}>
-              Reject
-            </button>
-            <button type="button" data-testid="reject-cancel" onClick={cancelReject}>
-              Cancel
-            </button>
-          </form>
-        )}
-        {statusNotice && (
-          <div
-            className={`${styles.statusNotice} ${styles[`statusNotice_${statusNotice.kind}`]}`}
-            data-testid="status-notice"
-            data-kind={statusNotice.kind}
-            role={statusNotice.kind === 'error' ? 'alert' : 'status'}
-          >
-            <span>{statusNotice.text}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => setStatusNotice(null)}>
-              ×
-            </button>
-          </div>
-        )}
-        {voidsError ? (
-          <div className={styles.errorBanner}>{voidsError}</div>
-        ) : !voidsLoading && projects.length === 0 ? (
-          <div className={styles.emptyState}>
-            <span className={styles.emptyIcon} aria-hidden="true">📂</span>
-            <p className={styles.emptyTitle}>No projects found</p>
-            <p className={styles.emptyDesc}>
-              The database was opened successfully but contains no projects yet.
-            </p>
-          </div>
-        ) : !voidsLoading && voids.length === 0 ? (
-          <div className={styles.emptyState}>
-            <span className={styles.emptyIcon} aria-hidden="true">🔲</span>
-            <p className={styles.emptyTitle}>No voids in this project</p>
-            <p className={styles.emptyDesc}>
-              {selectedProject
-                ? `"${selectedProject}" has no voids matching the current filter.`
-                : 'This project has no voids yet, or all voids are closed (try enabling "Include closed voids").'}
-            </p>
-          </div>
-        ) : (
-          <div className={styles.gridFill}>
+        className={listDock === 'bottom' ? `${styles.workspace} ${styles.workspaceBottom}` : styles.workspace}
+        ref={shellRef}
+        data-dock={listDock}
+        data-testid="workspace"
+      >
+        {/* Void list (resizable width, or height when docked at the bottom) */}
+        <div
+          className={styles.listPane}
+          style={listDock === 'bottom' ? { height: listHeight } : { width: listWidth }}
+        >
+          {voidsError ? (
+            <>
+              {notices && <div className={styles.paneNotices}>{notices}</div>}
+              <div className={styles.errorBanner}>{voidsError}</div>
+            </>
+          ) : !voidsLoading && projects.length === 0 ? (
+            <div className={styles.emptyState}>
+              <p className={styles.emptyTitle}>No projects found</p>
+              <p className={styles.emptyDesc}>The database was opened successfully but contains no projects yet.</p>
+            </div>
+          ) : !voidsLoading && voids.length === 0 ? (
+            <div className={styles.emptyState}>
+              <p className={styles.emptyTitle}>No voids in this project</p>
+              <p className={styles.emptyDesc}>
+                {selectedProject
+                  ? `"${selectedProject}" has no voids matching the current filter.`
+                  : 'This project has no voids yet, or all voids are closed (try enabling "Include closed voids").'}
+              </p>
+            </div>
+          ) : (
             <VoidGrid
               rows={voids}
               loading={voidsLoading}
               includeClosed={includeClosed}
               onIncludeClosedChange={(v) => void handleIncludeClosedChange(v)}
               onStatusChange={handleStatusChange}
-              canEditStatus={canWriteBack || savesStatus}
+              canEditStatus={canEditStatus}
               savesStatus={savesStatus}
               readOnlyReason={READ_ONLY_REASON}
+              notices={notices}
+              headerActions={<DockToggle dock={listDock} onChange={setListDock} />}
+              wide={listDock === 'bottom'}
             />
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Draggable divider: resize the list/3D split */}
+        <div
+          className={styles.divider}
+          role="separator"
+          aria-orientation={listDock === 'bottom' ? 'horizontal' : 'vertical'}
+          aria-label="Resize the void list and the 3D view"
+          data-testid="split-divider"
+          onPointerDown={startSplitDrag}
+        />
+
+        {/* 3D view with the selected void in its side panel */}
+        <div className={styles.threeDPane}>
+          <ThreeDViewer
+            ref={viewerRef}
+            voids={effectiveVoids}
+            inspector={
+              <VoidPanel
+                repo={repo}
+                voids={effectiveVoids}
+                selectedIds={selectedVoidIds}
+                canEditStatus={canEditStatus}
+                readOnlyReason={READ_ONLY_REASON}
+                onStatusChange={handleStatusChange}
+                onOpenDetail={repo.getVoidDetail ? setDetailId : undefined}
+              />
+            }
+            forma={
+              formaApi && repo instanceof ApiRepository
+                ? { api: formaApi, project: selectedProject, openOnMount: formaOpenOnMount }
+                : undefined
+            }
+          />
+        </div>
       </div>
+
+      {detailRow && (
+        <VoidDetailView
+          repo={repo}
+          row={detailRow}
+          projectName={selectedProject}
+          canEditStatus={canEditStatus}
+          onStatusChange={handleStatusChange}
+          onShowIn3D={(id) => {
+            setDetailId(null);
+            setSelection([{ kind: 'void', voidId: id }], 'api');
+          }}
+          onClose={() => setDetailId(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+type ListDock = 'side' | 'bottom';
+
+/** Two small buttons in the list header: dock the void list beside the 3D view or under it. */
+function DockToggle({ dock, onChange }: { dock: ListDock; onChange: (dock: ListDock) => void }) {
+  return (
+    <div className={styles.dockToggle} role="group" aria-label="Where the void list is shown">
+      <button
+        type="button"
+        className={dock === 'side' ? styles.dockBtnOn : styles.dockBtn}
+        aria-pressed={dock === 'side'}
+        title="List beside the 3D view"
+        aria-label="List beside the 3D view"
+        data-testid="dock-side"
+        onClick={() => onChange('side')}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" />
+          <rect x="2.5" y="3.5" width="4.5" height="9" rx="0.5" fill="currentColor" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className={dock === 'bottom' ? styles.dockBtnOn : styles.dockBtn}
+        aria-pressed={dock === 'bottom'}
+        title="List under the 3D view"
+        aria-label="List under the 3D view"
+        data-testid="dock-bottom"
+        onClick={() => onChange('bottom')}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" />
+          <rect x="2.5" y="8" width="11" height="4.5" rx="0.5" fill="currentColor" />
+        </svg>
+      </button>
     </div>
   );
 }

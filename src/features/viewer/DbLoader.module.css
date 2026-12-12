@@ -163,7 +163,7 @@
   border-radius: 4px;
   font-family: var(--font-mono);
   font-size: 0.82em;
-  color: #cfe0f2;
+  color: var(--text-mid);
 }
 
 .connectBtn {
@@ -250,11 +250,11 @@
 
 .errorMsg {
   margin-top: 1rem;
-  color: #f87171;
+  color: var(--danger);
   font-size: 0.85rem;
   text-align: left;
-  background: rgba(248, 113, 113, 0.08);
-  border: 1px solid rgba(248, 113, 113, 0.25);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
   border-radius: var(--radius);
   padding: 0.5rem 0.75rem;
 }

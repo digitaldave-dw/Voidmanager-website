@@ -157,4 +157,41 @@ describe('ApiRepository', () => {
     expect(init?.credentials).toBe('include');
     expect(JSON.parse(String(init?.body))).toEqual({ body: 'Hi' });
   });
+  it('reads a void with its history and keeps only the statuses the web app knows', async () => {
+    const entry = {
+      id: 5,
+      property: 'StatusOfApproval',
+      valueBefore: 'open for review',
+      valueAfter: 'rejected',
+      changedAt: '2026-12-12T09:30:00Z',
+      changedBy: 'reviewer@example.com',
+      causeType: 'web',
+      cause: 'Too close to the edge',
+    };
+    const repo = new ApiRepository(
+      'http://api.test',
+      fakeFetch({
+        '/api/voids/11': {
+          projectId: 7,
+          void: apiVoid(11, { status: 'rejected' }),
+          history: [entry],
+          statusOptions: [
+            { status: 'open for review', warning: null },
+            { status: 'on hold', warning: null },
+            { status: 'approved', warning: 'Careful' },
+          ],
+        },
+      }),
+    );
+
+    const detail = await repo.getVoidDetail(11);
+
+    expect(detail.projectId).toBe(7);
+    expect(detail.void.status).toBe('rejected');
+    expect(detail.history).toEqual([entry]);
+    expect(detail.statusOptions).toEqual([
+      { status: 'open for review', warning: null },
+      { status: 'approved', warning: 'Careful' },
+    ]);
+  });
 });

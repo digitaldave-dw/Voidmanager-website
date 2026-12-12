@@ -84,7 +84,7 @@ test.describe('Viewer — void datagrid', () => {
     }
   });
 
-  test('typing in the Status floating filter reduces rows', async ({ page }) => {
+  test('a status chip in the filter bar reduces rows', async ({ page }) => {
     test.skip(!FIXTURE_EXISTS, 'no fixture');
     await loadFixture(page);
 
@@ -92,16 +92,16 @@ test.describe('Viewer — void datagrid', () => {
     const totalBefore = await allRows.count();
     expect(totalBefore).toBeGreaterThan(0);
 
-    // Type in the Status floating filter input.
-    const statusFilter = page.locator('[col-id="status"] input').first();
-    await statusFilter.fill('approved');
-    // Give the grid a moment to re-render.
+    // The grid has no per-column filter inputs any more; filtering lives in the filter bar.
+    await expect(page.locator('.ag-floating-filter')).toHaveCount(0);
+    await page.getByTestId('status-filter-approved').click();
+    await expect(page.getByTestId('status-filter-approved')).toHaveAttribute('aria-pressed', 'true');
     await page.waitForTimeout(400);
 
     const totalAfter = await allRows.count();
     // Either rows are reduced, or (if all happen to be 'approved') same count.
-    // The important thing is no more rows than before, and no crash.
     expect(totalAfter).toBeLessThanOrEqual(totalBefore);
+    await expect(page.locator('[col-id="status"] [data-testid="header-filter-dot"]')).toBeVisible();
   });
 
   test('clicking a column header sorts the grid', async ({ page }) => {

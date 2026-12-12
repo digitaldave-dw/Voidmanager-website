@@ -119,6 +119,8 @@ export interface WorldController {
   getVoidMeshCount(): number;
   /** Returns true if at least one fragment model is currently loaded. */
   hasModels(): boolean;
+  /** Scene background colour, so the 3D view follows the light or dark theme. */
+  setBackground(color: number): void;
   /** Dispose all GPU/WebGL resources and OBC components. */
   dispose(): void;
 }
@@ -1089,6 +1091,9 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     diagVoidPick,
     getVoidMeshCount,
     hasModels,
+    setBackground: (color: number) => {
+      world.scene.three.background = new THREE.Color(color);
+    },
     dispose,
   };
 }

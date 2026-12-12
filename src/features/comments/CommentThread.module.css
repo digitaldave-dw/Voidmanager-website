@@ -18,7 +18,7 @@
 
 .error {
   font-size: 0.75rem;
-  color: #f87171;
+  color: var(--danger);
   margin: 0;
 }
 
