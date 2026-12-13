@@ -16,6 +16,7 @@
 import * as THREE from "three";
 import type { VoidRow } from "../../data/VoidRepository";
 import type { ApprovalStatus } from "../../data/schema";
+import type { ProjectOrigin } from "../../lib/ifcOrigin";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -194,6 +195,26 @@ function orientTo(
   const localUp = new THREE.Vector3().crossVectors(dir, localRight).normalize();
   const m = new THREE.Matrix4().makeBasis(localRight, localUp, dir);
   return new THREE.Quaternion().setFromRotationMatrix(m);
+}
+
+/**
+ * Where the void group goes in the scene. Void positions are in project coordinates (mm, Z up,
+ * as Revit keeps them). The model's IFC places the project origin somewhere in its own
+ * coordinates, often a survey point far from 0 and turned towards north; web-ifc then turns the
+ * model Y-up and shifts it by `offset` to keep it near 0. The voids go through the same steps:
+ * scene = shift · Y-up · project origin.
+ */
+export function voidPlacement(offset: THREE.Vector3 | null, origin: ProjectOrigin | null): THREE.Matrix4 {
+  const site = new THREE.Matrix4();
+  if (origin) {
+    const x = new THREE.Vector3(...origin.xAxis);
+    const z = new THREE.Vector3(...origin.zAxis);
+    const y = new THREE.Vector3().crossVectors(z, x);
+    site.makeBasis(x, y, z).setPosition(...origin.location);
+  }
+  const upright = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+  const shift = new THREE.Matrix4().makeTranslation(offset?.x ?? 0, offset?.y ?? 0, offset?.z ?? 0);
+  return shift.multiply(upright).multiply(site);
 }
 
 // ---------------------------------------------------------------------------
@@ -402,11 +423,14 @@ function buildVoidMarkers(meshes: THREE.Mesh[]): THREE.Group {
 }
 
 function buildShapeMarkers(meshes: THREE.Mesh[], shape: MarkerShape): THREE.Points {
+  // Store each marker relative to the first void: the positions are 32-bit floats, which far from
+  // 0 (survey coordinates are thousands of km) would put a marker up to half a metre off its void.
+  const anchor = meshes[0]?.position.clone() ?? new THREE.Vector3();
   const positions = new Float32Array(meshes.length * 3);
   const colors = new Float32Array(meshes.length * 3);
   const color = new THREE.Color();
   meshes.forEach((mesh, i) => {
-    positions.set([mesh.position.x, mesh.position.y, mesh.position.z], i * 3);
+    positions.set([mesh.position.x - anchor.x, mesh.position.y - anchor.y, mesh.position.z - anchor.z], i * 3);
     const base = mesh.userData.baseMaterial as THREE.MeshStandardMaterial;
     mesh.userData.statusColor = base.color.getHex();
     color.setHex(mesh.userData.statusColor).toArray(colors, i * 3);
@@ -426,6 +450,7 @@ function buildShapeMarkers(meshes: THREE.Mesh[], shape: MarkerShape): THREE.Poin
       depthWrite: false,
     }),
   );
+  markers.position.copy(anchor);
   markers.name = `void-markers-${shape}`;
   markers.renderOrder = XRAY_RENDER_ORDER + 2;
   markers.visible = false; // shown in X-ray mode
