@@ -16,6 +16,7 @@ import VoidGrid from '../features/voids/VoidGrid';
 import { createLocalRepository } from '../data/sqlEngine';
 import { ApiError, ApiRepository } from '../data/ApiRepository';
 import { FormaApi, takeSignInResult } from '../data/FormaApi';
+import { ModelApi } from '../data/ModelApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
 import { saveConfig, getMostRecent, type SavedModel } from '../features/config/configStore';
@@ -225,6 +226,7 @@ export default function Viewer() {
   const dbNameRef = useRef<string>('session');
 
   // M6: ref to the ThreeDViewer imperative handle
+  const selectedProjectId = useMemo(() => projects.find((p) => p.name === selectedProject)?.id ?? null, [projects, selectedProject]);
   const viewerRef = useRef<ThreeDViewerHandle>(null);
 
   // M6: config operation status
@@ -291,7 +293,9 @@ export default function Viewer() {
   // -------------------------------------------------------------------------
   // Forma: models from Autodesk Docs, through the API (API mode only).
   const formaApi = useMemo(() => (API_URL ? new FormaApi(API_URL) : null), []);
+  const modelApi = useMemo(() => (API_URL ? new ModelApi(API_URL) : null), []);
   const [formaOpenOnMount, setFormaOpenOnMount] = useState(false);
+  const [modelsOpenOnMount, setModelsOpenOnMount] = useState(false);
 
   // Coming back from Autodesk sign-in (a full-page redirect): reconnect to the API, select the
   // project again and reopen the Forma picker. A failed sign-in shows why on the start screen.
@@ -303,7 +307,8 @@ export default function Viewer() {
       return;
     }
     if (resume) {
-      setFormaOpenOnMount(true);
+      if (resume.dialog === 'models') setModelsOpenOnMount(true);
+      else setFormaOpenOnMount(true);
       void handleApiConnect(API_URL, resume.project);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -812,6 +817,11 @@ export default function Viewer() {
             forma={
               formaApi && repo instanceof ApiRepository
                 ? { api: formaApi, project: selectedProject, openOnMount: formaOpenOnMount }
+                : undefined
+            }
+            projectModels={
+              modelApi && repo instanceof ApiRepository && selectedProjectId !== null && selectedProject !== null
+                ? { api: modelApi, projectId: selectedProjectId, projectName: selectedProject, openOnMount: modelsOpenOnMount }
                 : undefined
             }
           />

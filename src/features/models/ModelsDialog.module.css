@@ -1,0 +1,154 @@
+/* ModelsDialog: the project's models; shares the Forma picker's dialog styles (FormaPicker.module.css). */
+
+.item {
+  display: flex;
+  align-items: center;
+  padding-right: 0.6rem;
+}
+
+.item > label {
+  flex: 1;
+  min-width: 0;
+}
+
+.nameCol {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.state {
+  flex: none;
+  max-width: 50%;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ready {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+}
+
+.convert {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+
+.unknown {
+  color: var(--text-dim);
+}
+
+.error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.removeBtn {
+  flex: none;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font: inherit;
+  padding: 0.15rem 0.35rem;
+  border-radius: var(--radius);
+}
+
+.removeBtn:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--bg-elev-2);
+}
+
+.confirm {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.danger {
+  background: var(--danger-solid);
+  border: 1px solid var(--danger-solid);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: 0.2rem 0.6rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.drafts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.9rem;
+}
+
+.lead {
+  margin: 0 0 0.3rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+.draftHead,
+.draftRow {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1.3fr;
+  gap: 0.5rem;
+}
+
+.draftHead {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.draftRow input {
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+.draftRow input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.draftActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+@media (max-width: 560px) {
+  .draftHead {
+    display: none;
+  }
+
+  .draftRow {
+    grid-template-columns: 1fr;
+  }
+}

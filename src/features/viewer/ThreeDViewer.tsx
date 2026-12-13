@@ -21,6 +21,9 @@ import PropertyBrowser from '../browser/PropertyBrowser';
 import { normalizeSpatialStructure, type TreeNode } from '../browser/spatialTree';
 import FormaPicker from '../forma/FormaPicker';
 import { rememberModels, type FormaApi, type FormaModelRef } from '../../data/FormaApi';
+import type { ModelApi, ProjectModel } from '../../data/ModelApi';
+import ModelsDialog from '../models/ModelsDialog';
+import { openModel, OpenModelError } from '../models/openModel';
 import { SCENE_BACKGROUND, useTheme } from '../../theme/theme';
 import styles from './ThreeDViewer.module.css';
 import type { SavedModel } from '../config/configStore';
@@ -79,6 +82,17 @@ export interface ThreeDViewerProps {
     openOnMount?: boolean;
   };
   /**
+   * The selected project's shared models (web.ProjectModel), with their stored converted files.
+   * When given, "Models…" replaces "Forma…": models are added from Forma inside that dialog.
+   */
+  projectModels?: {
+    api: ModelApi;
+    projectId: number;
+    projectName: string;
+    /** Open the dialog at once (coming back from Autodesk sign-in). */
+    openOnMount?: boolean;
+  };
+  /**
    * The selected void (status, next step, properties, comments), shown at the top of the side
    * panel above the model tree.
    */
@@ -94,7 +108,7 @@ export interface ThreeDViewerProps {
 // ---------------------------------------------------------------------------
 
 const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
-  function ThreeDViewer({ voids = [], forma, inspector, overlay, hiddenVoidIds = null }, ref) {
+  function ThreeDViewer({ voids = [], forma, projectModels, inspector, overlay, hiddenVoidIds = null }, ref) {
     // Unified selection store (any source: grid / viewer / browser).
     const selection = useSelection();
 
@@ -140,7 +154,8 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     const [sectionActive, setSectionActive] = useState(false);
 
     // Forma picker, and the names of loaded models (a model loaded twice would be duplicated).
-    const [formaOpen, setFormaOpen] = useState(forma?.openOnMount === true);
+    const [formaOpen, setFormaOpen] = useState(forma?.openOnMount === true && !projectModels);
+    const [modelsOpen, setModelsOpen] = useState(projectModels?.openOnMount === true);
     const loadedNamesRef = useRef(new Set<string>());
 
     // -------------------------------------------------------------------------
@@ -443,6 +458,56 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
     }, [handleFileBytes]);
 
     // -------------------------------------------------------------------------
+    // Project models: open each from its stored converted file, or convert its Forma file and
+    // store the result for the next person. One after another (the first fixes the shared offset).
+    // -------------------------------------------------------------------------
+    const openProjectModels = useCallback(async (api: ModelApi, toOpen: ProjectModel[]) => {
+      setModelsOpen(false);
+      if (!controllerRef.current && initPromiseRef.current) await initPromiseRef.current;
+      const ctrl = controllerRef.current;
+      if (!ctrl) return;
+
+      const failedToStore: string[] = [];
+      for (const [i, model] of toOpen.entries()) {
+        if (loadedNamesRef.current.has(model.name)) continue;
+        const step = toOpen.length > 1 ? `${i + 1}/${toOpen.length}` : undefined;
+        let loaded: LoadedModel | null = null;
+        try {
+          const opened = await openModel(model, {
+            models: api,
+            forma: forma?.api ?? null,
+            onProgress: ({ label, percent, indeterminate }) => setStatus({ tag: 'loading', percent, step, label, indeterminate }),
+            loader: {
+              loadIfc: async (bytes, id, onProgress) => {
+                loaded = await ctrl.loadIfc(bytes, id, ({ percent, phase, indeterminate }) => onProgress({ label: phase ?? 'Converting', percent, indeterminate }));
+                return loaded;
+              },
+              loadFragments: async (id, bytes, origin) => {
+                loaded = await ctrl.loadFragmentModel(id, bytes, origin);
+              },
+            },
+            onStoreFailed: (e) => {
+              console.warn(`[ThreeDViewer] storing the converted ${model.name} failed`, e);
+              failedToStore.push(model.name);
+            },
+          });
+          loadedNamesRef.current.add(model.name);
+          if (loaded) setStatus({ tag: 'loaded', model: loaded });
+          if (!opened.checked && model.formaItemId) console.info(`[ThreeDViewer] ${model.name}: opened the stored file without checking Forma (signed out)`);
+          void opened.saved;
+        } catch (e) {
+          console.error('[ThreeDViewer] opening a project model failed', e);
+          const hint = e instanceof OpenModelError && e.signInNeeded ? ' (Models… → Sign in with Autodesk)' : '';
+          setStatus({ tag: 'error', message: `${model.name}: ${e instanceof Error ? e.message : String(e)}${hint}` });
+          return;
+        }
+      }
+      if (failedToStore.length > 0) {
+        console.warn(`[ThreeDViewer] opened, but not stored for others: ${failedToStore.join(', ')}`);
+      }
+    }, [forma]);
+
+    // -------------------------------------------------------------------------
     // File input change handler
     // -------------------------------------------------------------------------
     async function handleFileInputChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -527,7 +592,18 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
               >
                 {status.tag === 'loading' ? 'Loading…' : 'Load IFC'}
               </button>
-              {forma && (
+              {projectModels ? (
+                <button
+                  type="button"
+                  className={styles.loadBtn}
+                  onClick={() => setModelsOpen(true)}
+                  disabled={isLoading || !canLoad}
+                  data-testid="models-open-dialog"
+                  title={`The models of ${projectModels.projectName}, shared with everyone on the project`}
+                >
+                  Models…
+                </button>
+              ) : forma && (
                 <button
                   type="button"
                   className={styles.loadBtn}
@@ -614,7 +690,11 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
                 <button type="button" className={styles.primaryBtn} onClick={handleLoadButtonClick}>
                   Load IFC files
                 </button>
-                {forma && (
+                {projectModels ? (
+                  <button type="button" className={styles.loadBtn} onClick={() => setModelsOpen(true)}>
+                    Project models…
+                  </button>
+                ) : forma && (
                   <button type="button" className={styles.loadBtn} onClick={() => setFormaOpen(true)}>
                     From Forma…
                   </button>
@@ -651,6 +731,18 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
               project={forma.project}
               onClose={() => setFormaOpen(false)}
               onLoad={(models) => void loadFromForma(forma.api, forma.project, models)}
+            />
+          )}
+
+          {projectModels && modelsOpen && (
+            <ModelsDialog
+              models={projectModels.api}
+              forma={forma?.api ?? null}
+              projectId={projectModels.projectId}
+              projectName={projectModels.projectName}
+              loadedNames={new Set(loadedNamesRef.current)}
+              onClose={() => setModelsOpen(false)}
+              onOpen={(list) => void openProjectModels(projectModels.api, list)}
             />
           )}
 
