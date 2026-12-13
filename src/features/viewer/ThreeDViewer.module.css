@@ -6,7 +6,7 @@
   height: 100%;
   display: flex;
   flex-direction: row;
-  background: var(--bg-elev, #1e293b);
+  background: var(--bg-canvas);
   overflow: hidden;
 }
 
@@ -55,12 +55,13 @@
 }
 
 .loadBtn {
-  background: rgba(21, 39, 59, 0.85);
+  background: var(--glass);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.3rem 0.75rem;
+  border-radius: 6px;
+  padding: 0.32rem 0.75rem;
   font-size: 0.8rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
   -webkit-backdrop-filter: blur(4px);
@@ -68,8 +69,8 @@
 }
 
 .loadBtn:hover:not(:disabled) {
-  background: rgba(27, 49, 73, 0.95);
-  border-color: rgba(91, 159, 224, 0.45);
+  background: var(--glass-hover);
+  border-color: var(--blue-400);
 }
 
 .loadBtn:disabled {
@@ -79,8 +80,9 @@
 
 /* Pressed state of toggle buttons (aria-pressed) */
 .toggleOn {
-  border-color: var(--accent, #3278c8);
-  box-shadow: inset 0 0 0 1px var(--accent, #3278c8);
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+  color: var(--link);
 }
 
 /* File input: hidden visually; kept in DOM so Playwright setInputFiles() still works */
@@ -88,15 +90,16 @@
   display: none;
 }
 
-/* Property browser panel — right fixed column */
+/* Side panel (right): the selected void, then the model tree and properties */
 .sidePanel {
-  flex: 0 0 300px;
+  position: relative;
+  flex: 0 0 360px;
   min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: rgba(14, 26, 40, 0.97);
-  border-left: 1px solid var(--border);
+  background: var(--bg);
+  border-left: 1px solid var(--divider);
   overflow: hidden;
 }
 
@@ -104,57 +107,113 @@
   display: none;
 }
 
+.inspectorSection {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.modelArea {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--divider);
+}
+
+.modelAreaOpen {
+  /* Sized by its content (small when no model is loaded), never more than half the panel */
+  flex: 0 1 auto;
+  max-height: 50%;
+}
+
+.modelBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.modelBody[hidden] {
+  display: none;
+}
+
 .panelHeader {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.35rem 0.6rem;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
   font-size: 0.7rem;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-dim, #94a3b8);
-  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
 }
 
-.panelHeader + .browserSection,
-.panelHeader + .propertySection {
-  border-bottom: 1px solid var(--border);
+.panelHeader:hover {
+  color: var(--text);
+}
+
+.chevron {
+  font-size: 0.75rem;
+}
+
+.subHeader {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  border-top: 1px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
 }
 
 /* Tree gets ~60% of the height, properties the rest; both scroll on their own. */
 .browserSection {
-  flex: 3 1 0;
+  flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
 }
 
 .propertySection {
-  flex: 2 1 0;
-  min-height: 0;
+  flex: 0 1 auto;
+  min-height: 3.5rem;
   overflow: auto;
 }
 
 .panelToggle,
 .panelReopen {
-  background: transparent;
+  background: var(--glass);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-dim, #94a3b8);
+  border-radius: 6px;
+  color: var(--text-dim);
   cursor: pointer;
   font: inherit;
   line-height: 1;
 }
 
+/* Hide button: top right of the panel, over the void header */
 .panelToggle {
-  padding: 0.1rem 0.45rem;
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 3;
+  padding: 0.15rem 0.45rem;
   font-size: 0.95rem;
 }
 
 .panelToggle:hover,
 .panelReopen:hover {
-  color: var(--text, #e2e8f0);
-  border-color: var(--text-dim, #94a3b8);
+  color: var(--text);
+  border-color: var(--text-dim);
 }
 
 /* Shown on the canvas' right edge while the panel is hidden. */
@@ -163,9 +222,21 @@
   top: 0.6rem;
   right: 0.6rem;
   z-index: 2;
-  padding: 0.3rem 0.6rem;
+  padding: 0.32rem 0.65rem;
   font-size: 0.8rem;
-  background: rgba(14, 26, 40, 0.9);
+}
+
+/* Status line along the bottom of the canvas */
+.statusStrip {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  z-index: 5;
+  pointer-events: none;
 }
 
 /* Loading progress bar — thin strip at top edge during IFC load */
@@ -175,7 +246,7 @@
   left: 0;
   right: 0;
   height: 3px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--divider);
   z-index: 20;
   overflow: hidden;
   pointer-events: none;
@@ -210,9 +281,9 @@
   font-size: 0.72rem;
   letter-spacing: 0.02em;
   color: var(--text-dim);
-  background: rgba(21, 39, 59, 0.8);
+  background: var(--glass);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 6px;
   padding: 0.2rem 0.55rem;
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
@@ -220,31 +291,23 @@
 }
 
 .statusError {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.4);
-  background: rgba(248, 113, 113, 0.08);
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
 }
 
 /* Full error overlay for big failures */
 .errorOverlay {
   position: absolute;
-  bottom: 0.75rem;
+  bottom: 2.75rem;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(248, 113, 113, 0.12);
-  border: 1px solid rgba(248, 113, 113, 0.35);
-  border-radius: var(--radius, 6px);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: 6px;
   padding: 0.5rem 1rem;
-  color: #f87171;
+  color: var(--danger);
   font-size: 0.82rem;
   max-width: 90%;
   z-index: 10;
-}
-
-/* Comments of the selected void (API source only), below the properties. */
-.commentSection {
-  flex: 3 1 0;
-  min-height: 0;
-  overflow: hidden;
-  border-top: 1px solid var(--border);
 }

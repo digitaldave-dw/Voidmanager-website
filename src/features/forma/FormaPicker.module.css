@@ -201,7 +201,7 @@
 
 .error {
   margin: 0.9rem;
-  color: #f2a7a7;
+  color: var(--danger);
 }
 
 .signIn {

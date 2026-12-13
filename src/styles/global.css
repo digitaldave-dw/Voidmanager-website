@@ -39,8 +39,88 @@
   --accent-2: var(--green-400);
 
   --radius: 4px;
+  --radius-lg: 8px;
   --font-ui: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+
+  /* -------------------------------------------------------------------------
+   * App surface tokens (viewer, organization, invitation). Dark is the default;
+   * [data-theme='light'] below swaps them. The Home page keeps its own palette.
+   * ----------------------------------------------------------------------- */
+  color-scheme: dark;
+  --scrollbar-thumb: #2b4766;
+  --scrollbar-thumb-hover: #3d6189;
+  --bg-page: #0b1622;
+  --bg-canvas: #0b1622;
+  --divider: #1f3550;
+  --text-mid: #c9d6e3;
+  --link: #7fb4ec;
+  --on-accent: #ffffff;
+  --glass: rgba(14, 26, 40, 0.86);
+  --glass-hover: rgba(27, 49, 73, 0.95);
+  --shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+  --ok: #86efac;
+  --ok-bg: rgba(56, 163, 74, 0.12);
+  --ok-border: rgba(91, 196, 106, 0.38);
+  --warn: #fcd34d;
+  --warn-bg: rgba(234, 179, 8, 0.1);
+  --warn-border: rgba(234, 179, 8, 0.38);
+  --danger: #fca5a5;
+  --danger-bg: rgba(248, 113, 113, 0.1);
+  --danger-border: rgba(248, 113, 113, 0.35);
+  --danger-solid: #b91c1c;
+
+  /* Status chips: text per theme; the swatch is the 3D void colour (voidMeshes.ts). */
+  --st-concept: #7dd3fc;
+  --st-open: #fdba74;
+  --st-approved: #86efac;
+  --st-rejected: #fca5a5;
+  --st-released: #5eead4;
+  --st-executed: #bef264;
+  --sw-concept: #38bdf8;
+  --sw-open: #ff9734;
+  --sw-approved: #4ade80;
+  --sw-rejected: #f87171;
+  --sw-released: #34d399;
+  --sw-executed: #a3e635;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --scrollbar-thumb: #c5d0dc;
+  --scrollbar-thumb-hover: #a3b2c3;
+  --bg: #ffffff;
+  --bg-page: #f4f6f9;
+  --bg-canvas: #e9eef4;
+  --bg-elev: #f1f4f8;
+  --bg-elev-2: #e3ecf7;
+  --border: #c8d2dd;
+  --divider: #e1e7ee;
+  --text: #14202e;
+  --text-dim: #536376;
+  --text-mid: #34445a;
+  --link: #275f9e;
+  --blue-400: #275f9e;
+  --green-400: #1f7a33;
+  --glass: rgba(255, 255, 255, 0.9);
+  --glass-hover: rgba(227, 236, 247, 0.98);
+  --shadow: 0 12px 32px -14px rgba(20, 32, 46, 0.35);
+  --ok: #1f7a33;
+  --ok-bg: rgba(56, 163, 74, 0.1);
+  --ok-border: rgba(31, 122, 51, 0.35);
+  --warn: #8a5a00;
+  --warn-bg: rgba(234, 179, 8, 0.12);
+  --warn-border: rgba(161, 98, 7, 0.35);
+  --danger: #b42323;
+  --danger-bg: rgba(220, 38, 38, 0.07);
+  --danger-border: rgba(180, 35, 35, 0.35);
+
+  --st-concept: #0b6b94;
+  --st-open: #a24d00;
+  --st-approved: #1f7a33;
+  --st-rejected: #b42323;
+  --st-released: #0f766e;
+  --st-executed: #4d7c0f;
 }
 
 * {
@@ -53,9 +133,19 @@ body,
   height: 100%;
 }
 
+/* Slim scrollbars in the theme colours (the grid, panels, menus) */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*:hover {
+  scrollbar-color: var(--scrollbar-thumb-hover) transparent;
+}
+
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--bg-page);
   color: var(--text);
   font-family: var(--font-ui);
   line-height: 1.5;
@@ -108,7 +198,6 @@ body {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 0.75rem;
   overflow: hidden;
 }
 
@@ -118,7 +207,6 @@ body {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 0.75rem;
 }
 
 .route-loading {
@@ -143,4 +231,10 @@ body {
 .btn--primary {
   background: var(--accent);
   color: #fff;
+}
+
+/* Visible keyboard focus on the app pages. */
+:where(.app-main--viewer, .app-main--page) :focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 1px;
 }

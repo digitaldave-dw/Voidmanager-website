@@ -23,6 +23,11 @@ import styles from './Organization.module.css';
 
 const API_URL: string | undefined = import.meta.env.VITE_API_URL || undefined;
 
+function initials(text: string): string {
+  const words = text.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+}
+
 function message(e: unknown): string {
   return e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e);
 }
@@ -135,6 +140,13 @@ function OrganizationScreen({ api }: { api: OrganizationApi }) {
             {detail && <> · your role: <span data-testid="org-my-role">{detail.myRole}</span></>}
           </p>
         </div>
+        {detail && (
+          <div className={styles.stats}>
+            <span><b>{detail.members.length}</b> members</span>
+            {detail.invitations && <span><b>{detail.invitations.length}</b> open invitations</span>}
+            <span><b>{detail.projects.length}</b> projects</span>
+          </div>
+        )}
         {me.organizations.length > 1 && detail && (
           <label className={styles.switcher}>
             Organization
@@ -215,7 +227,14 @@ function Members({ api, detail, me, act }: { api: OrganizationApi; detail: Organ
             const owner = m.role === 'owner';
             return (
               <tr key={m.userId} data-testid="org-member" data-email={m.email}>
-                <td>{m.name ?? '–'}</td>
+                <td>
+                  <span className={styles.person}>
+                    <span className={styles.avatar} aria-hidden="true">
+                      {initials(m.name ?? m.email)}
+                    </span>
+                    {m.name ?? '–'}
+                  </span>
+                </td>
                 <td className={styles.mono}>{m.email}</td>
                 <td>
                   {manager && !owner ? (

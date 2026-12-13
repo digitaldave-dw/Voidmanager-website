@@ -4,6 +4,7 @@
  * Calls:
  *   GET /api/projects                                   → ProjectSummary[] (+ company, counts)
  *   GET /api/projects/{id}/voids?includeClosed=<bool>   → VoidItem[]
+ *   GET /api/voids/{id}                                 → VoidDetail (void, history, allowed statuses)
  *   PATCH /api/voids/{id}/status                        → VoidDetail (void + Core's warning)
  *
  * The API returns voids per project ID; the UI filters by project name, so names are mapped
@@ -22,6 +23,8 @@ import type {
   StatusChangeResult,
   CommentThread,
   VoidComment,
+  VoidDetail,
+  VoidHistoryEntry,
   VoidRepository,
   VoidRow,
 } from './VoidRepository';
@@ -67,7 +70,10 @@ export class ApiError extends Error {
 }
 
 interface ApiVoidDetail {
+  projectId: number;
   void: ApiVoid;
+  history?: VoidHistoryEntry[];
+  statusOptions?: { status: string; warning: string | null }[];
   warning: string | null;
 }
 
@@ -119,6 +125,19 @@ export class ApiRepository implements VoidRepository {
       }),
     });
     return { status: toVoidRow(detail.void).status, warning: detail.warning ?? null };
+  }
+
+  async getVoidDetail(voidId: number): Promise<VoidDetail> {
+    const d = await this.get<ApiVoidDetail>(`/api/voids/${voidId}`);
+    return {
+      projectId: d.projectId,
+      void: toVoidRow(d.void),
+      history: d.history ?? [],
+      // Core knows more statuses (on hold, cancelled…) than the web app shows; leave those out.
+      statusOptions: (d.statusOptions ?? []).flatMap((o) =>
+        isApprovalStatus(o.status) ? [{ status: o.status, warning: o.warning ?? null }] : [],
+      ),
+    };
   }
 
   readonly hasComments = true;
