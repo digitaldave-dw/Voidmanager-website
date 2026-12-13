@@ -49,28 +49,35 @@
 
 /* Draggable divider between the list and the 3D view */
 .divider {
-  width: 6px;
+  width: 8px;
   flex: 0 0 auto;
   background: var(--bg);
   border-left: 1px solid var(--divider);
   cursor: col-resize;
   position: relative;
+  transition: background 0.12s;
 }
 
+/* Grip: a column of dots, so the edge reads as something to drag */
 .divider::after {
   content: '';
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 2px;
-  height: 36px;
-  border-radius: 2px;
-  background: var(--border);
+  width: 4px;
+  height: 28px;
+  background: radial-gradient(circle, var(--text-dim) 1.3px, transparent 1.6px) center / 4px 6px repeat-y;
+  opacity: 0.8;
+}
+
+.divider:hover {
+  background: var(--glass-hover);
 }
 
 .divider:hover::after {
-  background: var(--accent);
+  background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.6px);
+  opacity: 1;
 }
 
 /* List docked under the 3D view: the list stays first in the DOM, column-reverse puts it last */
@@ -87,15 +94,22 @@
 
 .workspaceBottom .divider {
   width: auto;
-  height: 6px;
+  height: 8px;
   border-left: none;
   border-top: 1px solid var(--divider);
   cursor: row-resize;
 }
 
 .workspaceBottom .divider::after {
-  width: 36px;
-  height: 2px;
+  width: 28px;
+  height: 4px;
+  background-size: 6px 4px;
+  background-repeat: repeat-x;
+}
+
+.workspaceBottom .divider:hover::after {
+  background-size: 6px 4px;
+  background-repeat: repeat-x;
 }
 
 .workspaceBottom .threeDPane {

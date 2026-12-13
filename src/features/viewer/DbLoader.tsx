@@ -131,29 +131,20 @@ export default function DbLoader({ onLoaded, api }: DbLoaderProps) {
           </span>
 
           <span className={styles.eyebrow}>VoidManager · Data connection</span>
-          <h2 className={styles.title}>Connect your void database</h2>
+          <h2 className={styles.title}>{api ? 'Connect to Void Manager' : 'Connect your void database'}</h2>
 
           <p className={styles.desc}>
-            Open your VoidManager <code className={styles.path}>.db</code> file directly. You
-            can find it in <code className={styles.path}>%LOCALAPPDATA%\VoidManager</code>. No
-            file is uploaded — everything stays local in your browser.
+            {api ? 'Open the projects on the Void Manager server, or open' : 'Open'} your VoidManager{' '}
+            <code className={styles.path}>.db</code> file directly. You can find it in{' '}
+            <code className={styles.path}>%LOCALAPPDATA%\VoidManager</code>. A <code className={styles.path}>.db</code>{' '}
+            file is not uploaded: it stays local in your browser.
           </p>
 
-          {/* Primary action */}
-          <button
-            type="button"
-            className={styles.connectBtn}
-            onClick={handleConnect}
-            disabled={phase === 'loading'}
-          >
-            {phase === 'loading' ? 'Opening…' : 'Connect .db file'}
-            <span className={styles.btnArrow} aria-hidden="true">→</span>
-          </button>
-
+          {/* The server comes first when there is one: that is where the team's voids are. */}
           {api && (
             <button
               type="button"
-              className={`${styles.connectBtn} ${styles.apiBtn}`}
+              className={styles.connectBtn}
               onClick={api.onConnect}
               data-testid="api-connect"
               title={api.url}
@@ -162,6 +153,16 @@ export default function DbLoader({ onLoaded, api }: DbLoaderProps) {
               <span className={styles.btnArrow} aria-hidden="true">→</span>
             </button>
           )}
+
+          <button
+            type="button"
+            className={api ? `${styles.connectBtn} ${styles.secondaryBtn}` : styles.connectBtn}
+            onClick={handleConnect}
+            disabled={phase === 'loading'}
+          >
+            {phase === 'loading' ? 'Opening…' : 'Connect .db file'}
+            <span className={styles.btnArrow} aria-hidden="true">→</span>
+          </button>
 
           {/* Hidden file input — Playwright drives this via setInputFiles (data-testid) */}
           <input

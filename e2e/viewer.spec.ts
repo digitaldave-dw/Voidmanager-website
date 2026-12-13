@@ -72,12 +72,13 @@ test.describe('Viewer — void datagrid', () => {
     ];
 
     // Scope to data rows only (inside ag-center-cols-container, not the header).
-    const statusCells = page.locator('.ag-center-cols-container [col-id="status"]');
+    // The chip shows a short label; data-status holds the stored value.
+    const statusCells = page.locator('.ag-center-cols-container [col-id="status"] [data-status]');
     const cellCount = await statusCells.count();
     expect(cellCount).toBeGreaterThan(0);
 
     for (let i = 0; i < cellCount; i++) {
-      const text = (await statusCells.nth(i).textContent())?.trim() ?? '';
+      const text = (await statusCells.nth(i).getAttribute('data-status')) ?? '';
       if (text !== '') {
         expect(VALID_STATUSES, `Unexpected status: "${text}"`).toContain(text);
       }

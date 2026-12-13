@@ -157,6 +157,23 @@ describe('ApiRepository', () => {
     expect(init?.credentials).toBe('include');
     expect(JSON.parse(String(init?.body))).toEqual({ body: 'Hi' });
   });
+  it('reads the comment summary of a project and marks a thread read (204, no body)', async () => {
+    const summary = [{ voidId: 11, count: 2, newCount: 1, lastCommentAt: '2026-12-12T09:00:00Z' }];
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST' ? new Response(null, { status: 204 }) : new Response(JSON.stringify(summary), { status: 200 }),
+    );
+    const repo = new ApiRepository('http://api.test', fetchFn);
+
+    expect(await repo.getCommentSummary(7)).toEqual(summary);
+    await expect(repo.markCommentsRead(11, 42)).resolves.toBeUndefined();
+
+    expect(String(fetchFn.mock.calls[0][0])).toBe('http://api.test/api/projects/7/comment-summary');
+    const [url, init] = fetchFn.mock.calls[1];
+    expect(String(url)).toBe('http://api.test/api/voids/11/comments/read');
+    expect(init?.credentials).toBe('include');
+    expect(JSON.parse(String(init?.body))).toEqual({ upToCommentId: 42 });
+  });
+
   it('reads a void with its history and keeps only the statuses the web app knows', async () => {
     const entry = {
       id: 5,

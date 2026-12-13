@@ -5,13 +5,33 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CommentThread as Thread, VoidRepository } from '../../data/VoidRepository';
+import type { CommentThread as Thread, VoidComment, VoidRepository } from '../../data/VoidRepository';
 import { ApiError } from '../../data/ApiRepository';
 import styles from './CommentThread.module.css';
 
 export interface CommentThreadProps {
   repo: VoidRepository;
   voidId: number;
+  /** Called once the shown thread is marked read, with its number of comments. */
+  onRead?: (voidId: number, count: number) => void;
+}
+
+/**
+ * Marks the thread read up to its newest comment, for sources that keep read marks (the API).
+ * A failed mark is not shown: the void then just stays marked as having new comments.
+ */
+export function markThreadRead(
+  repo: VoidRepository,
+  voidId: number,
+  comments: VoidComment[],
+  onRead?: (voidId: number, count: number) => void,
+): void {
+  if (!repo.markCommentsRead || comments.length === 0) return;
+  const upTo = Math.max(...comments.map((c) => c.id));
+  repo.markCommentsRead(voidId, upTo).then(
+    () => onRead?.(voidId, comments.length),
+    () => undefined,
+  );
 }
 
 const MAX_LENGTH = 4000;
@@ -27,13 +47,15 @@ function message(e: unknown): string {
   return e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e);
 }
 
-export default function CommentThread({ repo, voidId }: CommentThreadProps) {
+export default function CommentThread({ repo, voidId, onRead }: CommentThreadProps) {
   const [thread, setThread] = useState<Thread | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const onReadRef = useRef(onRead);
+  onReadRef.current = onRead;
 
   useEffect(() => {
     let cancelled = false;
@@ -41,7 +63,11 @@ export default function CommentThread({ repo, voidId }: CommentThreadProps) {
     setLoadError(null);
     setSendError(null);
     repo.getComments(voidId).then(
-      (t) => !cancelled && setThread(t),
+      (t) => {
+        if (cancelled) return;
+        setThread(t);
+        markThreadRead(repo, voidId, t.comments, onReadRef.current);
+      },
       (e: unknown) => !cancelled && setLoadError(message(e)),
     );
     return () => {
@@ -63,13 +89,14 @@ export default function CommentThread({ repo, voidId }: CommentThreadProps) {
     try {
       const added = await repo.addComment(voidId, body);
       setThread((t) => (t ? { ...t, comments: [...t.comments, added] } : t));
+      markThreadRead(repo, voidId, [...(thread?.comments ?? []), added], onRead);
       setDraft('');
     } catch (e) {
       setSendError(message(e));
     } finally {
       setSending(false);
     }
-  }, [draft, sending, repo, voidId]);
+  }, [draft, sending, repo, voidId, thread, onRead]);
 
   if (loadError) {
     return (

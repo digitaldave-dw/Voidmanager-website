@@ -72,6 +72,11 @@ export interface VoidRow {
    * False when IsClosed FK → D_Boolean.ID=2 → Value=0 → false.
    */
   isClosed: boolean;
+  /**
+   * Comments on the void's thread, set by the viewer from the comment summary (the API only);
+   * absent when the void has none.
+   */
+  comments?: { count: number; newCount: number };
 }
 
 export interface ListVoidsOptions {
@@ -125,6 +130,17 @@ export interface CommentThread {
   /** Why the caller can't comment; null when they can. */
   cannotComment: string | null;
   comments: VoidComment[];
+}
+
+/** The comments of a void's thread, for the "new comments" marker in the list. */
+export interface VoidCommentSummary {
+  voidId: number;
+  /** Comments in the thread, including those on voids merged into this one. */
+  count: number;
+  /** Comments someone else wrote after the signed-in user last read the thread or answered in it. */
+  newCount: number;
+  /** ISO 8601, UTC. */
+  lastCommentAt: string;
 }
 
 /** One recorded change of a void property (Core's Mutation table), newest first in a list. */
@@ -203,6 +219,12 @@ export interface VoidRepository {
 
   /** Adds a comment as the signed-in user; throws with the server's explanation when refused. */
   addComment(voidId: number, body: string): Promise<VoidComment>;
+
+  /** Per void of the project that has comments: how many, and how many are new for the signed-in user. */
+  getCommentSummary?(projectId: number): Promise<VoidCommentSummary[]>;
+
+  /** Marks a void's thread read up to a comment, so its comments are no longer new for the signed-in user. */
+  markCommentsRead?(voidId: number, upToCommentId: number): Promise<void>;
 
   /**
    * One void with its history and allowed statuses. Only sources that record history have it

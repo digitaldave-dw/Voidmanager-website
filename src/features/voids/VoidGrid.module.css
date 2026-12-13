@@ -56,6 +56,26 @@
   font-size: 0.78rem;
 }
 
+/* Comments column: the count in grey, or a filled accent badge with the number of new ones */
+.comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--text-dim);
+  vertical-align: middle;
+}
+
+.commentsNew {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--accent);
+  font-weight: 600;
+}
+
 /* Footer: selection and bulk status */
 .footer {
   display: flex;

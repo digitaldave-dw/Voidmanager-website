@@ -41,12 +41,13 @@ async function selectRow(page: Page, index: number) {
   await row.locator('.ag-checkbox-input').first().click();
   const rowIndex = String(index);
   const id = await row.getAttribute('row-id');
-  const status = (await row.locator('[col-id="status"]').textContent())?.trim() ?? '';
+  // The chip shows a short label; data-status holds the stored value.
+  const status = (await row.locator('[col-id="status"] [data-status]').getAttribute('data-status')) ?? '';
   return { rowIndex, id, status };
 }
 
 function statusCell(page: Page, rowIndex: string | null) {
-  return page.locator(`.ag-center-cols-container .ag-row[row-index="${rowIndex}"] [col-id="status"]`);
+  return page.locator(`.ag-center-cols-container .ag-row[row-index="${rowIndex}"] [col-id="status"] [data-status]`);
 }
 
 test('a status change is saved through the API and survives a reload', async ({ page }) => {
@@ -59,12 +60,12 @@ test('a status change is saved through the API and survives a reload', async ({ 
   await page.getByTestId('bulk-status-select').selectOption(target);
 
   await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', /ok|warning/);
-  await expect(statusCell(page, rowIndex)).toHaveText(target);
+  await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', target);
   await expect(page.getByTestId('dirty-status')).toHaveCount(0);
 
   // A fresh page reads the saved status back from the API.
   await openProject(page);
-  await expect(statusCell(page, rowIndex)).toHaveText(target);
+  await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', target);
   expect(errors).toHaveLength(0);
 });
 
@@ -75,7 +76,7 @@ test('rejecting asks for a reason; cancelling puts the old status back', async (
   let { status } = selected;
   if (status === 'rejected') {
     await page.getByTestId('bulk-status-select').selectOption('concept');
-    await expect(statusCell(page, rowIndex)).toHaveText('concept');
+    await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', 'concept');
     status = 'concept';
   }
 
@@ -84,13 +85,13 @@ test('rejecting asks for a reason; cancelling puts the old status back', async (
   await expect(page.getByTestId('reject-confirm')).toBeDisabled();
   await page.getByTestId('reject-cancel').click();
   await expect(page.getByTestId('reject-form')).toHaveCount(0);
-  await expect(statusCell(page, rowIndex)).toHaveText(status);
+  await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', status);
 
   await page.getByTestId('bulk-status-select').selectOption('rejected');
   await page.getByTestId('reject-reason').fill('Clashes with the main beam');
   await page.getByTestId('reject-confirm').click();
   await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', /ok|warning/);
-  await expect(statusCell(page, rowIndex)).toHaveText('rejected');
+  await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', 'rejected');
 });
 
 test('a refused change is rolled back and the server explains why', async ({ page }) => {
@@ -105,5 +106,5 @@ test('a refused change is rolled back and the server explains why', async ({ pag
   await page.getByTestId('bulk-status-select').selectOption(target);
   await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', 'error');
   await expect(page.getByTestId('status-notice')).toContainText(`Void ${id}`);
-  await expect(statusCell(page, rowIndex)).toHaveText(status);
+  await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', status);
 });

@@ -35,6 +35,25 @@ test('the thread of the selected void shows Revit and web comments, oldest first
   await expect(items.nth(1)).toContainText('Demo user');
 });
 
+test('the list marks voids with new comments, and opening the thread clears the mark', async ({ page }) => {
+  await openOfficeProject(page);
+  const marker = (id: number) => page.locator(`.ag-row[row-id="${id}"] [data-testid="comment-marker"]`).first();
+
+  // 1002: a Revit question that the demo user answered, so nothing is new there.
+  await expect(marker(1002)).toHaveAttribute('data-new', '0');
+  await expect(marker(1002)).toHaveText('2');
+
+  // 1006 shows the comment on 1007, merged into it; once its thread has been shown nothing is new.
+  await selectVoid(page, 1006);
+  await expect(page.getByTestId('comment-item').first()).toBeVisible();
+  await expect(marker(1006)).toHaveAttribute('data-new', '0');
+
+  await page.getByTestId('new-comments-filter').click();
+  await expect(page.getByTestId('new-comments-filter')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ag-center-cols-container .ag-row[row-id="1006"]')).toHaveCount(0);
+  await expect(page.locator('.ag-center-cols-container .ag-row[row-id="1002"]')).toHaveCount(0);
+});
+
 test('a comment is added and stays after a reload', async ({ page }) => {
   await openOfficeProject(page);
   await selectVoid(page, 1001);

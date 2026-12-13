@@ -242,10 +242,15 @@
   }
 }
 
-.apiBtn {
+.secondaryBtn {
   margin-top: 0.75rem;
   background: transparent;
-  border: 1px solid currentColor;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  border-color: var(--blue-400);
 }
 
 .errorMsg {

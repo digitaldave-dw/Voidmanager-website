@@ -1,3 +1,4 @@
+import type { ProjectOrigin } from '../../lib/ifcOrigin';
 /**
  * configStore.ts — IndexedDB-backed session configuration cache.
  *
@@ -19,13 +20,20 @@
 // Types
 // ---------------------------------------------------------------------------
 
+/** One converted model, with the project origin read from its IFC (the voids are placed by it). */
+export interface SavedModel {
+  id: string;
+  bytes: Uint8Array;
+  origin?: ProjectOrigin | null;
+}
+
 export interface StoredConfig {
   /** Primary key — user-supplied name (e.g. "Last session" or the .db filename). */
   name: string;
   /** Raw bytes of the .db file. */
   dbBytes: Uint8Array;
   /** Converted FRAGMENT bytes per IFC model (NOT raw IFC bytes). */
-  models: { id: string; bytes: Uint8Array }[];
+  models: SavedModel[];
   /** Date.now() timestamp of when the config was last saved. */
   lastOpened: number;
 }
