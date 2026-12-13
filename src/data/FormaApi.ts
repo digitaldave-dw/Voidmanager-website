@@ -70,6 +70,16 @@ export interface DownloadedModel {
   bytes: Uint8Array;
   fileName: string;
   versionNumber: number | null;
+  /** The Forma version URN, when known (not for files Forma only streams through the API). */
+  versionId: string | null;
+}
+
+/** The latest version of a Forma file, without a download link. */
+export interface FormaVersion {
+  versionId: string;
+  versionNumber: number | null;
+  fileName: string;
+  sizeBytes: number | null;
 }
 
 /** An API error with the ProblemDetails `code`, e.g. `forma.signed_out`. */
@@ -131,6 +141,11 @@ export class FormaApi {
     await this.fetchFn(`${this.baseUrl}/auth/logout`, { method: 'POST', credentials: 'include' });
   }
 
+  /** The latest version of a Forma file (id and number), to tell whether a converted copy is still current. */
+  latestVersion(model: FormaModelRef): Promise<FormaVersion> {
+    return this.get(`/api/forma/projects/${seg(model.projectId)}/items/${seg(model.itemId)}/latest${region(model.region)}`);
+  }
+
   /**
    * Downloads the latest version of a Forma file. Tries the short-lived direct link first (no load
    * on the API); if the browser may not read it (CORS) or Forma only serves it through the API,
@@ -151,7 +166,7 @@ export class FormaApi {
         const response = await this.fetchFn(link.url);
         if (response.ok) {
           const bytes = await readAll(response, link.sizeBytes, onProgress);
-          return { bytes, fileName: link.fileName, versionNumber: link.versionNumber };
+          return { bytes, fileName: link.fileName, versionNumber: link.versionNumber, versionId: link.versionId };
         }
       } catch {
         // Blocked by CORS or the network: fall through to the API.
@@ -166,6 +181,7 @@ export class FormaApi {
       bytes,
       fileName: link?.fileName ?? fileNameOf(response) ?? model.name,
       versionNumber: link?.versionNumber ?? null,
+      versionId: link?.versionId ?? null,
     };
   }
 
@@ -223,6 +239,8 @@ const RESUME_KEY = 'vm.forma.resume';
 export interface FormaResume {
   /** Void Manager project selected before signing in. */
   project: string | null;
+  /** Which dialog to reopen: the Forma picker (default) or the project's models. */
+  dialog?: 'forma' | 'models';
 }
 
 /** Remember to reopen the Forma picker after the sign-in redirect. */
@@ -241,7 +259,10 @@ export function takeSignInResult(location: Location = window.location): { resume
     const raw = sessionStorage.getItem(RESUME_KEY);
     sessionStorage.removeItem(RESUME_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<FormaResume>) : null;
-    if (parsed) resume = { project: typeof parsed.project === 'string' ? parsed.project : null };
+    if (parsed) {
+      resume = { project: typeof parsed.project === 'string' ? parsed.project : null };
+      if (parsed.dialog === 'models') resume.dialog = 'models';
+    }
   } catch {
     resume = null;
   }

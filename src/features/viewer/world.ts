@@ -34,13 +34,17 @@ import type { IfcIndex } from '../../lib/ifcIndex';
 import type { SelectionRef } from '../../store/selectionStore';
 import type { RawSpatialNode } from '../browser/spatialTree';
 import * as FRAGS from '@thatopen/fragments';
-import { addMissingElementClasses } from './importerClasses';
+import { convertIfc } from './ifcConvert';
 
 export interface LoadedModel {
-  /** The fragments model id (set as the `name` parameter to ifcLoader.load) */
+  /** The fragments model id (the name the model was loaded under) */
   id: string;
   /** Number of IFC items in the model */
   elementCount: number;
+  /** The converted Fragments file, when the model was converted from an IFC just now (to store it). */
+  fragments?: Uint8Array;
+  /** Project origin read from the IFC, kept with the converted file. */
+  origin?: ProjectOrigin | null;
 }
 
 export interface LoadProgress {
@@ -81,7 +85,10 @@ export interface WorldController {
   clearSectionPlane(): void;
   /** True when a section plane is currently active. */
   hasSectionPlane(): boolean;
-  /** Load an IFC file from raw bytes. Returns info about the loaded model. */
+  /**
+   * Convert an IFC file (in a web worker) and load it. The bytes are handed to the worker. Returns the model,
+   * with the converted Fragments file and the IFC's project origin so the caller can store them.
+   */
   loadIfc(bytes: Uint8Array, name: string, onProgress?: (p: LoadProgress) => void): Promise<LoadedModel>;
   /**
    * Serialize all currently-loaded fragment models to their .frag byte buffers.
@@ -245,18 +252,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     fragments.core.update();
   });
 
-  // ------------------------------------------------------------------
-  // 4. IFC Loader — single-threaded web-ifc, pinned WASM path
-  // ------------------------------------------------------------------
-  const ifcLoader = components.get(OBC.IfcLoader);
-  await ifcLoader.setup({
-    autoSetWasm: false,
-    wasm: {
-      // Path to web-ifc.wasm served from public/wasm/. Must be absolute.
-      path: wasmDir(),
-      absolute: true,
-    },
-  });
+  // 4. IFC conversion runs in a web worker (ifcConvert.ts) with web-ifc's WASM from public/wasm/.
 
   // ------------------------------------------------------------------
   // 5. Bounding-box helper (for camera fit-to-model after load)
@@ -433,19 +429,19 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
     // Read before loading: the loader may hand the buffer to a worker.
     const origin = readProjectOrigin(bytes);
-    const model = await ifcLoader.load(bytes, true, name, {
-      instanceCallback: addMissingElementClasses,
-      processData: {
-        // The converter reports a fraction (0–1), not a percentage.
-        progressCallback: (progress: number, data?: { process?: string; state?: string }) => {
-          onProgress?.({
-            percent: Math.min(100, Math.max(0, progress * 100)),
-            phase: loadPhase(data),
-            indeterminate: data?.process === 'conversion' && data.state === 'finish',
-          });
-        },
-      },
+    const converted = await convertIfc(bytes, new URL(wasmDir(), window.location.href).href, (p) => {
+      onProgress?.({
+        percent: p.percent,
+        phase: loadPhase(p),
+        indeterminate: p.process === 'conversion' && p.state === 'finish',
+      });
     });
+    console.debug(`[world] ${name}: converted in a worker after ${seconds()} s (${converted.length} bytes)`);
+    onProgress?.({ percent: 100, phase: 'Building the 3D view', indeterminate: true });
+    // autoCoordinate: aligns every model to the first one's reference frame, so federated IFC files overlay.
+    fragments.core.settings.autoCoordinate = true;
+    // The loader may hand the buffer to the fragments worker: keep our own copy to store.
+    const model = await fragments.core.load(converted.slice().buffer, { modelId: name });
 
     console.debug(`[world] ${name}: converted and in the scene after ${seconds()} s`);
     const modelId = model.modelId ?? name;
@@ -517,7 +513,7 @@ export async function createWorldController(container: HTMLDivElement): Promise<
       console.warn('[world] camera fit-to-model failed:', e);
     }
 
-    return { id: name, elementCount };
+    return { id: name, elementCount, fragments: converted, origin };
   }
 
   /**

@@ -38,6 +38,19 @@ describe('FormaApi', () => {
     );
   });
 
+  it('reads the latest version of a file without a link', async () => {
+    const fetchFn = vi.fn(async () => json({ versionId: 'urn:v7', versionNumber: 7, fileName: 'Structural.ifc', sizeBytes: 120 }));
+    const api = new FormaApi(API, fetchFn);
+
+    const version = await api.latestVersion(model);
+
+    expect(version).toEqual({ versionId: 'urn:v7', versionNumber: 7, fileName: 'Structural.ifc', sizeBytes: 120 });
+    expect(fetchFn).toHaveBeenCalledWith(
+      'http://api.test/api/forma/projects/b.p1/items/urn%3Aadsk.wipprod%3Adm.lineage%3Aabc/latest?region=EMEA',
+      expect.objectContaining({ credentials: 'include' }),
+    );
+  });
+
   it('turns ProblemDetails into errors with their code', async () => {
     const api = new FormaApi(API, async () =>
       json({ title: 'Sign-in required', detail: 'Sign in with Autodesk to see your Forma projects.', code: 'forma.signed_out' }, 401),
@@ -69,7 +82,7 @@ describe('FormaApi', () => {
     const file = await new FormaApi(API, fetchFn).download(model, (p) => progress.push(p));
 
     expect(new TextDecoder().decode(file.bytes)).toBe('ISO-10303-21;');
-    expect(file).toMatchObject({ fileName: 'Structural.ifc', versionNumber: 4 });
+    expect(file).toMatchObject({ fileName: 'Structural.ifc', versionNumber: 4, versionId: 'v4' });
     expect(fetchFn).toHaveBeenNthCalledWith(
       1,
       'http://api.test/api/forma/projects/b.p1/items/urn%3Aadsk.wipprod%3Adm.lineage%3Aabc/download?region=EMEA',

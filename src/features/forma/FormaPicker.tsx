@@ -27,7 +27,13 @@ export interface FormaPickerProps {
   project: string | null;
   onClose(): void;
   onLoad(models: FormaModelRef[]): void;
+  /** Text of the footer button for `count` ticked files; default "Load model" / "Load N models". */
+  actionLabel?: (count: number) => string;
+  /** Offer the models last loaded for the project again (default true). */
+  offerRemembered?: boolean;
 }
+
+const loadLabel = (count: number) => (count <= 1 ? 'Load model' : `Load ${count} models`);
 
 type Level =
   | { tag: 'hubs' }
@@ -43,13 +49,13 @@ type Listing =
 
 const HUB_KEY = 'vm.forma.lastHub';
 
-export default function FormaPicker({ api, project, onClose, onLoad }: FormaPickerProps) {
+export default function FormaPicker({ api, project, onClose, onLoad, actionLabel = loadLabel, offerRemembered = true }: FormaPickerProps) {
   const [session, setSession] = useState<FormaSession | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [level, setLevel] = useState<Level>({ tag: 'hubs' });
   const [listing, setListing] = useState<Listing>({ tag: 'loading' });
   const [picked, setPicked] = useState<Map<string, FormaModelRef>>(() => new Map());
-  const [remembered] = useState(() => recallModels(project));
+  const [remembered] = useState(() => (offerRemembered ? recallModels(project) : []));
   const dialogRef = useRef<HTMLDivElement>(null);
   const autoOpenedHub = useRef(false);
 
@@ -385,7 +391,7 @@ export default function FormaPicker({ api, project, onClose, onLoad }: FormaPick
               onClick={() => onLoad([...picked.values()])}
               data-testid="forma-load"
             >
-              {picked.size <= 1 ? 'Load model' : `Load ${picked.size} models`}
+              {actionLabel(picked.size)}
             </button>
           </footer>
         )}
