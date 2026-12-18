@@ -91,6 +91,33 @@ describe('ApiRepository', () => {
     expect(rows[1].sizeMm).toEqual({ diameter: 160 });
   });
 
+  it('gives each void the statuses the project roles allow, none for a closed void', async () => {
+    const repo = new ApiRepository(
+      'http://api.test',
+      fakeFetch({
+        '/api/projects': projects,
+        '/api/projects/7/voids?includeClosed=true': [apiVoid(11), apiVoid(12, { isClosed: true })],
+        // Core's extra statuses are left out, as in the void panel.
+        '/api/projects/7/status-targets': ['approved', 'on hold', 'executed', 'cancelled'],
+      }),
+    );
+
+    const rows = await repo.listVoids({ projectName: 'Alpha', includeClosed: true });
+
+    expect(rows.map((r) => r.allowedStatuses)).toEqual([['approved', 'executed'], []]);
+  });
+
+  it('leaves the allowed statuses out when the API has no status-targets endpoint', async () => {
+    const repo = new ApiRepository(
+      'http://api.test',
+      fakeFetch({ '/api/projects': projects, '/api/projects/7/voids?includeClosed=false': [apiVoid(11)] }),
+    );
+
+    const [row] = await repo.listVoids({ projectName: 'Alpha' });
+
+    expect(row.allowedStatuses).toBeUndefined();
+  });
+
   it('fails loudly on an unknown status or an API error', async () => {
     const bad = new ApiRepository(
       'http://api.test',

@@ -64,6 +64,20 @@ export function planNextStep(
   return { primary, others: choices.filter((c) => c !== primary) };
 }
 
+/** What a void may be given from the list: the statuses the source allows, without the one it has. */
+export function listChoices(row: { status: ApprovalStatus; allowedStatuses?: ApprovalStatus[] }): ApprovalStatus[] {
+  const allowed = row.allowedStatuses ?? APPROVAL_STATUSES;
+  return APPROVAL_STATUSES.filter((s) => s !== row.status && allowed.includes(s));
+}
+
+/**
+ * What "Set status for selected…" offers: the statuses allowed for every selected void
+ * (a void that has the status already is left as it is). Every status when nothing is selected.
+ */
+export function bulkChoices(rows: { allowedStatuses?: ApprovalStatus[] }[]): ApprovalStatus[] {
+  return APPROVAL_STATUSES.filter((s) => rows.every((r) => (r.allowedStatuses ?? APPROVAL_STATUSES).includes(s)));
+}
+
 export function statusVars(status: ApprovalStatus): CSSProperties {
   const key = STATUS_KEY[status];
   return { '--chip-fg': `var(--st-${key})`, '--chip-sw': `var(--sw-${key})` } as CSSProperties;

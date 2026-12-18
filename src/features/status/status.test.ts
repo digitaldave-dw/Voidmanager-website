@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { nextInFlow, planNextStep } from './status';
+import { APPROVAL_STATUSES } from '../../data/schema';
+import { bulkChoices, listChoices, nextInFlow, planNextStep } from './status';
 
 describe('nextInFlow', () => {
   it('follows the review flow and sends rejected voids back for review', () => {
@@ -32,5 +33,27 @@ describe('planNextStep', () => {
     const plan = planNextStep('concept', null);
     expect(plan.primary?.status).toBe('open for review');
     expect(plan.others).toHaveLength(4);
+  });
+});
+
+describe('listChoices and bulkChoices', () => {
+  it('offers what the source allows, without the current status', () => {
+    expect(listChoices({ status: 'open for review', allowedStatuses: ['approved', 'open for review', 'executed'] })).toEqual([
+      'approved',
+      'executed',
+    ]);
+    expect(listChoices({ status: 'approved', allowedStatuses: [] })).toEqual([]);
+  });
+
+  it('offers every other status when the source does not say', () => {
+    expect(listChoices({ status: 'concept' })).toEqual(APPROVAL_STATUSES.filter((s) => s !== 'concept'));
+  });
+
+  it('offers for a selection only what every selected void may be given', () => {
+    expect(bulkChoices([{ allowedStatuses: ['approved', 'rejected'] }, { allowedStatuses: ['rejected', 'executed'] }])).toEqual([
+      'rejected',
+    ]);
+    expect(bulkChoices([{ allowedStatuses: ['approved'] }, {}])).toEqual(['approved']);
+    expect(bulkChoices([])).toEqual([...APPROVAL_STATUSES]);
   });
 });

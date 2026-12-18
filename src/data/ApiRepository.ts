@@ -4,6 +4,7 @@
  * Calls:
  *   GET /api/projects                                   → ProjectSummary[] (+ company, counts)
  *   GET /api/projects/{id}/voids?includeClosed=<bool>   → VoidItem[]
+ *   GET /api/projects/{id}/status-targets               → statuses the user's project roles allow
  *   GET /api/voids/{id}                                 → VoidDetail (void, history, allowed statuses)
  *   PATCH /api/voids/{id}/status                        → VoidDetail (void + Core's warning)
  *
@@ -110,9 +111,31 @@ export class ApiRepository implements VoidRepository {
 
     const query = `includeClosed=${opts.includeClosed ? 'true' : 'false'}`;
     const perProject = await Promise.all(
-      ids.map((id) => this.get<ApiVoid[]>(`/api/projects/${id}/voids?${query}`)),
+      ids.map(async (id) => {
+        const [voids, allowed] = await Promise.all([
+          this.get<ApiVoid[]>(`/api/projects/${id}/voids?${query}`),
+          this.statusTargets(id),
+        ]);
+        return voids.map((v) => withAllowed(toVoidRow(v), allowed));
+      }),
     );
-    return perProject.flat().map(toVoidRow);
+    return perProject.flat();
+  }
+
+  /**
+   * The statuses the user's roles allow in a project, so the list offers only those.
+   * Undefined from an API without the endpoint (404): every status is offered and the API refuses
+   * what the role may not do, as before.
+   */
+  private async statusTargets(projectId: number): Promise<ApprovalStatus[] | undefined> {
+    try {
+      const statuses = await this.get<string[]>(`/api/projects/${projectId}/status-targets`);
+      // Core knows more statuses (on hold, cancelled…) than the web app shows; leave those out.
+      return statuses.filter(isApprovalStatus);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return undefined;
+      throw e;
+    }
   }
 
   async updateVoidStatus(voidId: number, status: ApprovalStatus, input: StatusChangeInput = {}): Promise<StatusChangeResult> {
@@ -187,6 +210,12 @@ export class ApiRepository implements VoidRepository {
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
+}
+
+/** A closed void can't change status, whatever the role allows. */
+function withAllowed(row: VoidRow, allowed: ApprovalStatus[] | undefined): VoidRow {
+  if (allowed === undefined) return row;
+  return { ...row, allowedStatuses: row.isClosed ? [] : allowed };
 }
 
 function toVoidRow(v: ApiVoid): VoidRow {
