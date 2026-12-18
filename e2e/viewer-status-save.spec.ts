@@ -108,3 +108,24 @@ test('a refused change is rolled back and the server explains why', async ({ pag
   await expect(page.getByTestId('status-notice')).toContainText(`Void ${id}`);
   await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', status);
 });
+
+test('the list offers only the statuses the project role allows', async ({ page }) => {
+  // The sample user is project administrator, who may give every status; answer as for a role with fewer.
+  await page.route('**/api/projects/*/status-targets', (route) =>
+    route.fulfill({ json: ['approved', 'rejected', 'on hold'] }),
+  );
+  await openProject(page);
+
+  const { rowIndex, status } = await selectRow(page, 3);
+  const expected = ['approved', 'rejected'].filter((s) => s !== status);
+  const bulk = await page.getByTestId('bulk-status-select').locator('option').allTextContents();
+  expect(bulk).toEqual(['Set status for selected…', 'approved', 'rejected']);
+
+  // The Status cell's editor: the current status first, then the allowed others.
+  await statusCell(page, rowIndex).dblclick();
+  await page.locator(`.ag-row[row-index="${rowIndex}"] [col-id="status"]`).getByRole('combobox').click();
+  const items = page.locator('.ag-select-list .ag-list-item');
+  await expect(items.first()).toBeVisible();
+  expect((await items.allTextContents()).map((t) => t.trim())).toEqual([status, ...expected]);
+  await page.keyboard.press('Escape');
+});

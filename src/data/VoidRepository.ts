@@ -25,6 +25,12 @@ export interface ProjectSummary {
 export interface VoidRow {
   /** VoidCircle / VoidRectangle primary key of the current version. */
   id: number;
+  /**
+   * The statuses the user may give this void, as the source says (the API: by the user's project
+   * roles; none for a closed void). Undefined when the source does not say (a local .db): then every
+   * status is offered.
+   */
+  allowedStatuses?: ApprovalStatus[];
   /** Decoded ExternalId string from D_GUID (Revit ElementId int-as-string or GUID). */
   externalId: string | null;
   type: 'circle' | 'rectangle';

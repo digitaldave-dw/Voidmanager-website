@@ -1,7 +1,9 @@
 /**
  * VoidGrid — AG Grid Community datagrid rendering VoidRow data.
  *
- * Read-only v1: no status editing, no write-back.
+ * The Status column is the one editable column, and "Set status for selected…" in the footer sets
+ * it for every selected row. Both offer only the statuses the source allows (VoidRow.allowedStatuses);
+ * the parent saves the change (onStatusChange) or keeps it in this tab.
  *
  * AG Grid 35 setup:
  *  - AllCommunityModule registered once (covers ClientSideRowModel, TextFilter,
@@ -35,6 +37,7 @@ import type { VoidRow } from '../../data/VoidRepository';
 import { APPROVAL_STATUSES, type ApprovalStatus } from '../../data/schema';
 import { setSelection, useSelection, type SelectionRef } from '../../store/selectionStore';
 import { mergeDirty } from './statusEdit';
+import { bulkChoices, listChoices } from '../status/status';
 import StatusChip from '../status/StatusChip';
 import { useTheme } from '../../theme/theme';
 import VoidFilters, { CommentIcon, type FilterMenu, type MenuAnchor } from './VoidFilters';
@@ -323,9 +326,13 @@ function buildColumnDefs(canEditStatus: boolean, hasComments: boolean): ColDef<V
       width: 136,
       // M14: the ONLY inline-editable column — a fixed-value select dropdown.
       // Off when nothing can save the change (read-only source).
-      editable: canEditStatus,
+      // Only the statuses the source allows; a row without any (closed, or the role allows none) can't be edited.
+      editable: canEditStatus ? ({ data }) => (data ? listChoices(data).length > 0 : false) : false,
       cellEditor: 'agSelectCellEditor',
-      cellEditorParams: { values: [...APPROVAL_STATUSES] },
+      // The current status first, so the editor opens on it; choosing it again changes nothing.
+      cellEditorParams: ({ data }: { data?: VoidRow }) => ({
+        values: data ? [data.status, ...listChoices(data)] : [...APPROVAL_STATUSES],
+      }),
       // Shown as a chip in the 3D colour of the status.
       cellRenderer: StatusCell,
       sortable: true,
@@ -642,6 +649,11 @@ export default function VoidGrid({
   // Unified selection store (grid ↔ 3D ↔ browser).
   const selection = useSelection();
   const selectedVoids = selection.refs.filter((r) => r.kind === 'void').length;
+  // What "Set status for selected…" offers: the statuses every selected void may be given.
+  const bulkStatuses = useMemo(() => {
+    const ids = new Set(selection.refs.flatMap((r) => (r.kind === 'void' ? [r.voidId] : [])));
+    return bulkChoices(rows.filter((r) => ids.has(r.id)));
+  }, [rows, selection]);
   // Guards the grid's selectionChanged handler while we programmatically reflect
   // an external (non-grid) selection, so reflection does not echo back to the store.
   const applyingExternalRef = useRef(false);
@@ -916,12 +928,18 @@ export default function VoidGrid({
               e.target.value = '';
             }
           }}
-          disabled={!canEditStatus}
+          disabled={!canEditStatus || bulkStatuses.length === 0}
           aria-label="Set status for the selected voids"
-          title={canEditStatus ? 'Set the approval status for all selected rows' : readOnlyReason}
+          title={
+            !canEditStatus
+              ? readOnlyReason
+              : bulkStatuses.length === 0
+                ? 'Your project role allows no status that fits all selected voids'
+                : 'Set the approval status for all selected rows'
+          }
         >
           <option value="">Set status for selected…</option>
-          {APPROVAL_STATUSES.map((s) => (
+          {bulkStatuses.map((s) => (
             <option key={s} value={s}>
               {s}
             </option>
