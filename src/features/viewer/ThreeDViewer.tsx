@@ -497,7 +497,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
           void opened.saved;
         } catch (e) {
           console.error('[ThreeDViewer] opening a project model failed', e);
-          const hint = e instanceof OpenModelError && e.signInNeeded ? ' (Models… → Sign in with Autodesk)' : '';
+          const hint = e instanceof OpenModelError && e.signInNeeded ? ' (Models… → Connect Forma)' : '';
           setStatus({ tag: 'error', message: `${model.name}: ${e instanceof Error ? e.message : String(e)}${hint}` });
           return;
         }
@@ -610,7 +610,7 @@ const ThreeDViewer = forwardRef<ThreeDViewerHandle, ThreeDViewerProps>(
                   onClick={() => setFormaOpen(true)}
                   disabled={isLoading || !canLoad}
                   data-testid="forma-open"
-                  title="Open IFC models from your Forma (Autodesk Docs) projects; signs in with Autodesk"
+                  title="Open IFC models from your Forma (Autodesk Docs) projects; needs Forma connected"
                 >
                   Forma…
                 </button>

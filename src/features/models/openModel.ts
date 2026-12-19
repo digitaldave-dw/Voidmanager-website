@@ -44,7 +44,7 @@ export interface OpenedModel {
 export class OpenModelError extends Error {
   constructor(
     message: string,
-    /** The user must sign in with Autodesk to open this model. */
+    /** The user must connect Forma (sign in with Autodesk) to open this model. */
     readonly signInNeeded = false,
   ) {
     super(message);
@@ -104,7 +104,7 @@ export async function openModel(model: ProjectModel, options: OpenModelOptions):
   }
   if (!canConvert) {
     throw ref && forma
-      ? new OpenModelError(`Sign in with Autodesk to open ${model.name}: it has not been converted yet.`, true)
+      ? new OpenModelError(`Connect Forma to open ${model.name}: it has not been converted yet.`, true)
       : new OpenModelError(`${model.name} has no Forma file and no converted file yet.`);
   }
 

@@ -94,3 +94,43 @@
   color: var(--text);
   border-color: var(--blue-400);
 }
+
+/* Sign-in state: "Sign in with Microsoft", or the user's name with "Sign out". */
+.session {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.82rem;
+}
+
+.sessionName {
+  color: var(--text-mid);
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessionError {
+  color: var(--danger);
+}
+
+.signIn,
+.signOut {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 0.7rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.signIn:hover,
+.signOut:hover {
+  border-color: var(--blue-400);
+}

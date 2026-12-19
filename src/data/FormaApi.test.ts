@@ -53,22 +53,28 @@ describe('FormaApi', () => {
 
   it('turns ProblemDetails into errors with their code', async () => {
     const api = new FormaApi(API, async () =>
-      json({ title: 'Sign-in required', detail: 'Sign in with Autodesk to see your Forma projects.', code: 'forma.signed_out' }, 401),
+      json({ title: 'Sign-in required', detail: 'Connect Forma (sign in with Autodesk) to see your Forma projects.', code: 'forma.not_connected' }, 401),
     );
 
     const error = await api.hubs().catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(FormaApiError);
-    expect((error as FormaApiError).code).toBe('forma.signed_out');
+    expect((error as FormaApiError).code).toBe('forma.not_connected');
     expect((error as FormaApiError).signedOut).toBe(true);
-    expect((error as FormaApiError).message).toBe('Sign in with Autodesk to see your Forma projects.');
+    expect((error as FormaApiError).message).toBe('Connect Forma (sign in with Autodesk) to see your Forma projects.');
   });
 
-  it('builds the sign-in URL with the page to come back to', () => {
+  it('builds the Connect Forma URL with the page to come back to', () => {
     const api = new FormaApi(API);
-    expect(api.signInUrl('http://localhost:5173/Voidmanager-website/#/viewer')).toBe(
-      'http://api.test/auth/login?returnUrl=http%3A%2F%2Flocalhost%3A5173%2FVoidmanager-website%2F%23%2Fviewer',
+    expect(api.connectUrl('http://localhost:5173/Voidmanager-website/#/viewer')).toBe(
+      'http://api.test/auth/forma/connect?returnUrl=http%3A%2F%2Flocalhost%3A5173%2FVoidmanager-website%2F%23%2Fviewer',
     );
+  });
+
+  it('disconnects Forma with the cookie', async () => {
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    await new FormaApi(API, fetchFn).disconnect();
+    expect(fetchFn).toHaveBeenCalledWith('http://api.test/auth/forma/disconnect', { method: 'POST', credentials: 'include' });
   });
 
   it('downloads directly from the signed link, without credentials', async () => {
@@ -125,9 +131,9 @@ describe('FormaApi', () => {
   });
 
   it('does not fall back when the user is signed out', async () => {
-    const api = new FormaApi(API, async () => json({ code: 'forma.signed_out', detail: 'Sign in' }, 401));
+    const api = new FormaApi(API, async () => json({ code: 'forma.not_connected', detail: 'Sign in' }, 401));
 
-    await expect(api.download(model)).rejects.toMatchObject({ status: 401, code: 'forma.signed_out' });
+    await expect(api.download(model)).rejects.toMatchObject({ status: 401, code: 'forma.not_connected' });
   });
 });
 

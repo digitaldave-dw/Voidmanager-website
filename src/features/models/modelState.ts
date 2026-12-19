@@ -35,8 +35,8 @@ export function modelState(model: ProjectModel, check: FormaCheck | null, fragme
   }
   if (check.tag === 'signedOut') {
     return stored
-      ? { tone: 'ready', text: `${storedText} · sign in to check for newer versions` }
-      : { tone: 'error', text: 'Not converted yet · sign in with Autodesk to open' };
+      ? { tone: 'ready', text: `${storedText} · connect Forma to check for newer versions` }
+      : { tone: 'error', text: 'Not converted yet · connect Forma to open' };
   }
   if (check.tag === 'error') {
     return { tone: 'error', text: check.message };

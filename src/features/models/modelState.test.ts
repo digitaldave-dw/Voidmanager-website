@@ -40,7 +40,7 @@ describe('modelState', () => {
     expect(modelState(model({ latestFragment: null }), latest('urn:v1', 1)).text).toBe('Not converted yet · converts v1 on open');
   });
 
-  it('asks to sign in when Forma cannot be checked', () => {
+  it('asks to connect Forma when it cannot be checked', () => {
     expect(modelState(model(), { tag: 'signedOut' }).tone).toBe('ready');
     expect(modelState(model({ latestFragment: null }), { tag: 'signedOut' }).tone).toBe('error');
   });

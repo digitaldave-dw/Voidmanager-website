@@ -1,7 +1,7 @@
 /**
  * OrganizationApi: organizations, members, invitations and projects through the Void Manager API
  * (`/api/me`, `/api/organizations/...`, `/api/invitations/accept`). Every call acts as the signed-in
- * user (Autodesk cookie, `credentials: 'include'`); refusals throw ApiError with the server's reason.
+ * user (Microsoft sign-in cookie, `credentials: 'include'`); refusals throw ApiError with the server's reason.
  */
 
 import { ApiError } from './ApiRepository';
@@ -26,6 +26,11 @@ export interface Me {
   id: number;
   email: string;
   name: string | null;
+  /**
+   * Whether Microsoft vouches for the email address. Without it, Core's project roles do not count: the
+   * user sees only the projects of their organizations.
+   */
+  emailVerified: boolean;
   organizations: MyOrganization[];
 }
 
