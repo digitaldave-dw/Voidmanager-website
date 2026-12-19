@@ -4,8 +4,9 @@ import react from '@vitejs/plugin-react';
 
 // GitHub Pages project site is served from /<repo>/.
 // Repo: github.com/Tacopover/Voidmanager-website
+// The Azure Static Web App is served from the root: its workflow builds with VITE_BASE=/.
 export default defineConfig({
-  base: '/Voidmanager-website/',
+  base: process.env.VITE_BASE ?? '/Voidmanager-website/',
   plugins: [react()],
   test: {
     environment: 'jsdom',
