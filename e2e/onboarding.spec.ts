@@ -81,7 +81,7 @@ test('back from Microsoft but still signed out: the screen explains the blocked 
   await page.getByTestId('start-sign-in').click();
   await page.locator('#back').click();
 
-  await expect(page.getByTestId('sign-in-cookie-hint')).toContainText('third-party cookies');
+  await expect(page.getByTestId('sign-in-cookie-hint')).toContainText('allow cookies for this site');
 });
 
 test('a server without a Microsoft app says so', async ({ page }) => {

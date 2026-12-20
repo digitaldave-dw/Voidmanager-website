@@ -22,6 +22,8 @@ jobs:
     env:
       VITE_BASE: /
       VITE_API_URL: https://void-manager-api.azurewebsites.net
+      # The API shows this site on its own address, so the sign-in cookie is not a third-party cookie.
+      VITE_APP_URL: https://void-manager-api.azurewebsites.net
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: azure
-      url: https://purple-mushroom-0ec50d803.6.azurestaticapps.net
+      url: https://void-manager-api.azurewebsites.net
     steps:
       - uses: actions/download-artifact@v4
         with:
