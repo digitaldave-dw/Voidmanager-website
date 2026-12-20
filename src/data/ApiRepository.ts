@@ -10,7 +10,7 @@
  *
  * The API returns voids per project ID; the UI filters by project name, so names are mapped
  * to IDs from the last listProjects() call. Without a project, voids of all projects are fetched.
- * Sizes and coordinates arrive in Revit internal mm, the same units LocalDbRepository returns.
+ * Sizes and coordinates arrive in Revit internal mm.
  *
  * Status changes are saved by the API, which checks Core's rules and the user's project role.
  * Requests carry the sign-in cookie (credentials: 'include'); the API allows this origin with credentials.
@@ -71,6 +71,11 @@ export class ApiError extends Error {
   }
 }
 
+/** What to show for a failed call: the server's reason when there is one. */
+export function errorText(e: unknown): string {
+  return e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e);
+}
+
 interface ApiVoidDetail {
   projectId: number;
   void: ApiVoid;
@@ -80,7 +85,6 @@ interface ApiVoidDetail {
 }
 
 export class ApiRepository implements VoidRepository {
-  readonly savesStatus = true;
   private projectIds = new Map<string, number>();
   private readonly baseUrl: string;
 

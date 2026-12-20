@@ -1,11 +1,8 @@
 /**
  * VoidRepository — backend-agnostic interface for reading VoidManager data.
  *
- * All UI code depends only on this interface. LocalDbRepository implements it
- * over a sql.js Database; a future CloudRepository can swap in behind the same
- * contract without touching any UI.
- *
- * Reads, plus one write: the approval status, which only ApiRepository saves (savesStatus = true).
+ * All UI code depends only on this interface; ApiRepository implements it over the web API.
+ * Reads, plus two writes: the approval status and comments.
  */
 
 import type { ApprovalStatus } from './schema';
@@ -27,7 +24,7 @@ export interface VoidRow {
   id: number;
   /**
    * The statuses the user may give this void, as the source says (the API: by the user's project
-   * roles; none for a closed void). Undefined when the source does not say (a local .db): then every
+   * roles; none for a closed void). Undefined when the source does not say: then every
    * status is offered.
    */
   allowedStatuses?: ApprovalStatus[];
@@ -204,20 +201,15 @@ export interface VoidRepository {
    */
   listVoids(opts?: ListVoidsOptions): Promise<VoidRow[]>;
 
-  /** True when updateVoidStatus saves for real; false for sources whose edits stay in this tab. */
-  readonly savesStatus: boolean;
-
   /**
    * Save a new approval status for a void.
    *
    * ApiRepository saves it through the web API, which checks Core's rules and writes a Mutation.
-   * LocalDbRepository throws: the `.db` is a mutation-versioned object store, so a faithful write
-   * is not a simple UPDATE (see docs/SCHEMA_FINDINGS.md); its edits stay in memory.
    * Throws with the server's explanation when the change is refused.
    */
   updateVoidStatus(voidId: number, status: ApprovalStatus, input?: StatusChangeInput): Promise<StatusChangeResult>;
 
-  /** True when the source has comment threads (the API); a local .db has none. */
+  /** True when the source has comment threads (the API). */
   readonly hasComments: boolean;
 
   /** The comment thread of a void. Throws for sources without comments. */
@@ -234,7 +226,7 @@ export interface VoidRepository {
 
   /**
    * One void with its history and allowed statuses. Only sources that record history have it
-   * (the API); a local .db leaves it out, and the UI then offers every status.
+   * (the API); without it the UI offers every status.
    */
   getVoidDetail?(voidId: number): Promise<VoidDetail>;
 }

@@ -5,21 +5,25 @@
  * void on the right (status, next step, properties, comments). "Detail and history" opens over
  * the viewer, which keeps its state underneath.
  *
- * M6: IndexedDB config caching: save and restore a session without picking the files again.
+ * The page connects to the API by itself. A signed-out visitor gets the sign-in screen; a user without
+ * projects and without an organization gets the onboarding (Welcome).
  */
 
 import { useCallback, useMemo, useState, useRef, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import PageShell from '../components/PageShell';
 import TopBar from '../components/TopBar';
-import DbLoader from '../features/viewer/DbLoader';
-import ThreeDViewer, { type ThreeDViewerHandle } from '../features/viewer/ThreeDViewer';
+import { Welcome } from '../features/start/Onboarding';
+import SignInScreen from '../features/start/SignInScreen';
+import { ConnectionError, NoServer } from '../features/start/StartCard';
+import ThreeDViewer from '../features/viewer/ThreeDViewer';
 import VoidGrid from '../features/voids/VoidGrid';
-import { createLocalRepository } from '../data/sqlEngine';
-import { ApiError, ApiRepository } from '../data/ApiRepository';
+import { ApiError, ApiRepository, errorText } from '../data/ApiRepository';
 import { FormaApi, takeSignInResult } from '../data/FormaApi';
 import { ModelApi } from '../data/ModelApi';
+import { OrganizationApi, canManage, type Me } from '../data/OrganizationApi';
 import type { VoidRepository, VoidRow, ProjectSummary } from '../data/VoidRepository';
 import type { ApprovalStatus } from '../data/schema';
-import { saveConfig, getMostRecent, type SavedModel } from '../features/config/configStore';
 import { clear as clearSelection, setSelection, useSelection } from '../store/selectionStore';
 import VoidPanel from '../features/voids/VoidPanel';
 import VoidDetailView from '../features/voids/VoidDetailView';
@@ -34,10 +38,6 @@ import {
 } from '../features/voids/filterState';
 import { useCommentSummary, withComments } from '../features/comments/useCommentSummary';
 import styles from './Viewer.module.css';
-
-/** Why status editing is off when the data source is read-only. */
-const READ_ONLY_REASON =
-  'Read-only: status changes cannot be saved from this source, so editing is off.';
 
 /** A status edit waiting to be saved, with the status to go back to if it is refused. */
 interface PendingStatus {
@@ -66,9 +66,12 @@ function capitalize(text: string): string {
 const API_URL: string | undefined = import.meta.env.VITE_API_URL || undefined;
 
 type ViewerPhase =
-  | { tag: 'needsDb' }
-  | { tag: 'loading'; label: string }
-  | { tag: 'ready'; repo: VoidRepository; canWriteBack: boolean };
+  | { tag: 'loading' }
+  | { tag: 'signedOut' }
+  | { tag: 'error'; message: string }
+  /** Signed in, but with nothing to show yet: no projects and no organization. */
+  | { tag: 'welcome'; me: Me }
+  | { tag: 'ready'; repo: VoidRepository; me: Me };
 
 const SPLIT_DEFAULT = { width: 460, height: 340 };
 
@@ -77,7 +80,21 @@ const SPLIT_DEFAULT = { width: 460, height: 340 };
 // ---------------------------------------------------------------------------
 
 export default function Viewer() {
-  const [phase, setPhase] = useState<ViewerPhase>({ tag: 'needsDb' });
+  if (!API_URL) {
+    return (
+      <div className={styles.viewerShell}>
+        <h1 className={styles.srOnly}>Viewer</h1>
+        <TopBar />
+        <NoServer />
+      </div>
+    );
+  }
+  return <ViewerScreen apiUrl={API_URL} />;
+}
+
+function ViewerScreen({ apiUrl }: { apiUrl: string }) {
+  const navigate = useNavigate();
+  const [phase, setPhase] = useState<ViewerPhase>({ tag: 'loading' });
 
   // Projects + selected project
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -88,17 +105,11 @@ export default function Viewer() {
   const [voidsLoading, setVoidsLoading] = useState(false);
   const [voidsError, setVoidsError] = useState<string | null>(null);
 
-  // In-memory status overrides from datagrid edits (not written to .db yet).
-  const [dirtyStatuses, setDirtyStatuses] = useState<Map<number, ApprovalStatus>>(() => new Map());
-  // Reset overrides whenever the base void dataset changes (project switch / reload).
-  useEffect(() => { setDirtyStatuses(new Map()); }, [voids]);
-
-  // API source: each status edit is saved through the API; the outcome is shown here.
+  // Each status edit is saved through the API; the outcome is shown here.
   const [statusNotice, setStatusNotice] = useState<StatusNotice | null>(null);
   // Rejections wait for a reason (the API requires one) before they are saved.
   const [pendingRejects, setPendingRejects] = useState<PendingStatus[]>([]);
   const [rejectReason, setRejectReason] = useState('');
-  const savesStatus = phase.tag === 'ready' && phase.repo.savesStatus;
 
   // The selected voids, shown in the panel on the right; "Detail and history" for one of them.
   const selection = useSelection();
@@ -122,7 +133,7 @@ export default function Viewer() {
           if (result.warning) warnings.push(`Void ${change.id}: ${result.warning}`);
         } catch (e) {
           setVoidStatus(change.id, change.previous);
-          errors.push(`Void ${change.id}: ${e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e)}`);
+          errors.push(`Void ${change.id}: ${errorText(e)}`);
         }
       }
       const saved = changes.length - errors.length;
@@ -140,10 +151,7 @@ export default function Viewer() {
 
   const handleStatusChange = useCallback(
     (id: number, status: ApprovalStatus, previous: ApprovalStatus) => {
-      if (phase.tag !== 'ready' || !phase.repo.savesStatus) {
-        setDirtyStatuses((prev) => new Map(prev).set(id, status));
-        return;
-      }
+      if (phase.tag !== 'ready') return;
       if (status === 'rejected') {
         setPendingRejects((prev) => [...prev.filter((p) => p.id !== id), { id, previous }]);
         return;
@@ -168,23 +176,11 @@ export default function Viewer() {
     setStatusNotice(null);
   }, [pendingRejects, setVoidStatus]);
 
-  // Apply dirty overrides on top of the DB voids before handing to the 3D viewer.
-  const effectiveVoids = useMemo(
-    () =>
-      dirtyStatuses.size === 0
-        ? voids
-        : voids.map((v) => {
-            const s = dirtyStatuses.get(v.id);
-            return s != null ? { ...v, status: s } : v;
-          }),
-    [voids, dirtyStatuses],
-  );
-
   // The list filters, shared with the 3D view: filtered-out voids are hidden there too, and the
   // status legend over the 3D view toggles the same status filter as the chips above the list.
   const [filters, setFilters] = useState<VoidFilterState>(EMPTY_FILTERS);
 
-  // Comment counts per void for the list's Comments column and "New comments" filter (API only).
+  // Comment counts per void for the list's Comments column and "New comments" filter.
   // They go on the list's rows, not on the 3D view's voids, which would rebuild their meshes.
   const readyRepo = phase.tag === 'ready' ? phase.repo : null;
   const shownProjectIds = useMemo(
@@ -193,13 +189,12 @@ export default function Viewer() {
   );
   const { summary: commentSummary, markRead: markCommentsRead } = useCommentSummary(readyRepo, shownProjectIds);
   const listVoids = useMemo(() => withComments(voids, commentSummary), [voids, commentSummary]);
-  const filterVoids = useMemo(() => withComments(effectiveVoids, commentSummary), [effectiveVoids, commentSummary]);
 
-  const legendCounts = useMemo(() => statusCounts(filterVoids, filters), [filterVoids, filters]);
+  const legendCounts = useMemo(() => statusCounts(listVoids, filters), [listVoids, filters]);
   const hiddenVoidIds = useMemo(() => {
     if (!isFiltered(filters)) return null;
-    return new Set(filterVoids.filter((v) => !matchesFilters(v, filters)).map((v) => v.id));
-  }, [filterVoids, filters]);
+    return new Set(listVoids.filter((v) => !matchesFilters(v, filters)).map((v) => v.id));
+  }, [listVoids, filters]);
 
   // The list's order (after filter and sort), so the panel can step to the previous or next void.
   const [listOrder, setListOrder] = useState<number[]>([]);
@@ -212,33 +207,10 @@ export default function Viewer() {
     [listOrder],
   );
 
-  // Inline error banner for DB-load failures (replaces alert())
-  const [dbError, setDbError] = useState<string | null>(null);
-
   // Include-closed toggle (lifted here so it can trigger a reload)
   const [includeClosed, setIncludeClosed] = useState(false);
 
-  // Badge: FS Access vs fallback
-  const [canWriteBack, setCanWriteBack] = useState(false);
-
-  // M6: retain dbBytes so we can bundle them into a saved config
-  const dbBytesRef = useRef<Uint8Array | null>(null);
-  const dbNameRef = useRef<string>('session');
-
-  // M6: ref to the ThreeDViewer imperative handle
   const selectedProjectId = useMemo(() => projects.find((p) => p.name === selectedProject)?.id ?? null, [projects, selectedProject]);
-  const viewerRef = useRef<ThreeDViewerHandle>(null);
-
-  // M6: config operation status
-  const [configStatus, setConfigStatus] = useState<string>('');
-
-  // M6: whether a saved config was found on mount (drives restore affordance)
-  const [savedConfigName, setSavedConfigName] = useState<string | null>(null);
-  const [restoring, setRestoring] = useState(false);
-
-  // M6: fragment models awaiting restore once the 3D viewer is mounted + ready.
-  const [pendingModels, setPendingModels] = useState<SavedModel[]>([]);
-
   // M8: resizable list/3D split: width of the void list in px (the 3D view takes the rest).
   const shellRef = useRef<HTMLDivElement>(null);
   const [listWidth, setListWidth] = useState<number>(() => {
@@ -291,73 +263,15 @@ export default function Viewer() {
   }, []);
 
   // -------------------------------------------------------------------------
-  // Forma: models from Autodesk Docs, through the API (API mode only).
-  const formaApi = useMemo(() => (API_URL ? new FormaApi(API_URL) : null), []);
-  const modelApi = useMemo(() => (API_URL ? new ModelApi(API_URL) : null), []);
-  const [formaOpenOnMount, setFormaOpenOnMount] = useState(false);
-  const [modelsOpenOnMount, setModelsOpenOnMount] = useState(false);
+  // Forma: models from Autodesk Docs, through the API.
+  const formaApi = useMemo(() => new FormaApi(apiUrl), [apiUrl]);
+  const modelApi = useMemo(() => new ModelApi(apiUrl), [apiUrl]);
+  const organizationApi = useMemo(() => new OrganizationApi(apiUrl), [apiUrl]);
 
-  // Coming back from connecting Forma (a full-page redirect): reconnect to the API, select the
-  // project again and reopen the Forma picker. A failed connection shows why on the start screen.
-  useEffect(() => {
-    if (!API_URL) return;
-    const { resume, failed } = takeSignInResult();
-    if (failed) {
-      setDbError('Connecting Forma did not complete. Connect to the API and try "From Forma…" again.');
-      return;
-    }
-    if (resume) {
-      if (resume.dialog === 'models') setModelsOpenOnMount(true);
-      else setFormaOpenOnMount(true);
-      void handleApiConnect(API_URL, resume.project);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // -------------------------------------------------------------------------
-  // M6: Check for a saved config on mount
-  // -------------------------------------------------------------------------
-  useEffect(() => {
-    (async () => {
-      try {
-        const cfg = await getMostRecent();
-        if (cfg) {
-          setSavedConfigName(cfg.name);
-        }
-      } catch (e) {
-        console.warn('[Viewer] getMostRecent failed:', e);
-      }
-    })();
-  }, []);
-
-  // -------------------------------------------------------------------------
-  // M6: load pending fragment models once the 3D viewer is mounted (phase ready)
-  // -------------------------------------------------------------------------
-  useEffect(() => {
-    if (phase.tag !== 'ready' || pendingModels.length === 0) return;
-    const viewer = viewerRef.current;
-    if (!viewer) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        for (const m of pendingModels) {
-          if (cancelled) return;
-          await viewer.loadFragments(m.id, m.bytes, m.origin);
-        }
-        if (!cancelled) setConfigStatus(`Restored ${pendingModels.length} model(s)`);
-      } catch (e) {
-        if (!cancelled) {
-          setConfigStatus(`Model restore failed: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      } finally {
-        if (!cancelled) setPendingModels([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase.tag, pendingModels]);
+  // Coming back from connecting Forma (a full-page redirect): select the project again and reopen
+  // the dialog the user came from, or say that it failed.
+  const [{ resume, failed }] = useState(() => takeSignInResult());
+  const [formaFailed, setFormaFailed] = useState(failed);
 
   // -------------------------------------------------------------------------
   // Load voids for a project
@@ -380,135 +294,48 @@ export default function Viewer() {
   }
 
   // -------------------------------------------------------------------------
-  // DB loaded callback (from DbLoader)
+  // Connect: the user's projects and organizations. Runs on arrival, and again after "Try again"
+  // or after joining an organization.
   // -------------------------------------------------------------------------
-  const handleDbLoaded = useCallback(async (bytes: Uint8Array, wb: boolean, name?: string) => {
-    setPhase({ tag: 'loading', label: 'Opening database…' });
-    setCanWriteBack(wb);
-    // M6: retain bytes + name for config save
-    dbBytesRef.current = bytes;
-    dbNameRef.current = name ?? 'session';
-    try {
-      const repo = await createLocalRepository(bytes);
-      const projs = await repo.listProjects();
-      setProjects(projs);
-      // Default to "all projects" (null) so the grid is never empty on first load.
-      setSelectedProject(null);
-      setPhase({ tag: 'ready', repo, canWriteBack: wb });
-      await loadVoids(repo, null, false);
-    } catch (e) {
-      // Fall back to needsDb with an inline error banner (no alert()).
-      console.error('[Viewer] DB load failed', e);
-      setDbError(`Failed to open database: ${e instanceof Error ? e.message : String(e)}`);
-      setPhase({ tag: 'needsDb' });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // -------------------------------------------------------------------------
-  // Connect to the Void Manager web API instead of a .db
-  // -------------------------------------------------------------------------
-  async function handleApiConnect(url: string, project: string | null = null) {
-    setPhase({ tag: 'loading', label: 'Connecting to Void Manager…' });
-    setCanWriteBack(false);
-    dbBytesRef.current = null;
-    try {
-      const repo = new ApiRepository(url);
-      const projs = await repo.listProjects();
-      setProjects(projs);
-      const selected = project !== null && projs.some((p) => p.name === project) ? project : null;
-      setSelectedProject(selected);
-      setPhase({ tag: 'ready', repo, canWriteBack: false });
-      await loadVoids(repo, selected, false);
-    } catch (e) {
-      console.error('[Viewer] API connect failed', e);
-      setDbError(`Failed to read from the API: ${e instanceof Error ? e.message : String(e)}`);
-      setPhase({ tag: 'needsDb' });
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // M6: Restore session from saved config
-  // -------------------------------------------------------------------------
-  async function handleRestoreConfig() {
-    if (!savedConfigName) return;
-    setRestoring(true);
-    setConfigStatus('Restoring…');
-    try {
-      const cfg = await getMostRecent();
-      if (!cfg) {
-        setConfigStatus('No saved session found.');
-        setRestoring(false);
-        return;
+  const [attempt, setAttempt] = useState(0);
+  const connectAgain = useCallback(() => setAttempt((n) => n + 1), []);
+  useEffect(() => {
+    let live = true;
+    setPhase({ tag: 'loading' });
+    void (async () => {
+      const repo = new ApiRepository(apiUrl);
+      try {
+        const [projs, me] = await Promise.all([repo.listProjects(), organizationApi.getMe()]);
+        if (!live) return;
+        setProjects(projs);
+        if (projs.length === 0 && me.organizations.length === 0) {
+          setPhase({ tag: 'welcome', me });
+          return;
+        }
+        // "All projects" (null) unless the user comes back to one, so the list is never empty at first.
+        const project = projs.find((p) => p.name === resume?.project)?.name ?? null;
+        setSelectedProject(project);
+        setPhase({ tag: 'ready', repo, me });
+        await loadVoids(repo, project, false);
+      } catch (e) {
+        if (!live) return;
+        if (e instanceof ApiError && e.status === 401) {
+          setPhase({ tag: 'signedOut' });
+        } else {
+          console.error('[Viewer] API connect failed', e);
+          setPhase({ tag: 'error', message: errorText(e) });
+        }
       }
-
-      // Restore DB
-      setPhase({ tag: 'loading', label: 'Opening database…' });
-      dbBytesRef.current = cfg.dbBytes;
-      dbNameRef.current = cfg.name;
-      const repo = await createLocalRepository(cfg.dbBytes);
-      const projs = await repo.listProjects();
-      setProjects(projs);
-      setSelectedProject(null);
-      setPhase({ tag: 'ready', repo, canWriteBack: false });
-      await loadVoids(repo, null, false);
-
-      // Restore 3D models: hand them to the effect below, which fires once the
-      // 'ready' phase has rendered the 3D pane and attached the viewer ref.
-      // loadFragments() itself awaits world init, so there is no timing race.
-      if (cfg.models.length > 0) {
-        setConfigStatus(`Restoring ${cfg.models.length} model(s) from "${cfg.name}"…`);
-        setPendingModels(cfg.models);
-      } else {
-        setConfigStatus(`Restored DB from "${cfg.name}" (no models saved)`);
-      }
-    } catch (e) {
-      console.error('[Viewer] restore failed', e);
-      setConfigStatus(`Restore failed: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setRestoring(false);
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // M6: Save current session configuration
-  // -------------------------------------------------------------------------
-  async function handleSaveConfig() {
-    const dbBytes = dbBytesRef.current;
-    if (!dbBytes) return;
-
-    // Prompt user for a config name (v1: simple prompt)
-    const defaultName = dbNameRef.current || 'session';
-    const name = window.prompt('Save configuration as:', defaultName);
-    if (!name) return; // user cancelled
-
-    setConfigStatus('Saving…');
-    try {
-      const viewer = viewerRef.current;
-      const models = viewer ? await viewer.exportModels() : [];
-      await saveConfig({ name, dbBytes, models, lastOpened: Date.now() });
-      setSavedConfigName(name);
-      setConfigStatus(`Saved "${name}" (${models.length} model(s))`);
-    } catch (e) {
-      console.error('[Viewer] save config failed', e);
-      setConfigStatus(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [apiUrl, organizationApi, attempt, resume]);
 
   // -------------------------------------------------------------------------
   // Project selector change
   // -------------------------------------------------------------------------
-  /** True when there are no unsaved status changes, or the user agrees to drop them. */
-  function confirmDiscard(): boolean {
-    const n = dirtyStatuses.size;
-    if (n === 0) return true;
-    return window.confirm(
-      `${n} status ${n === 1 ? 'change is' : 'changes are'} not saved and will be lost. Continue?`,
-    );
-  }
-
   async function handleProjectChange(name: string) {
-    if (!confirmDiscard()) return;
     // Empty string means "All projects" (no filter).
     const project = name === '' ? null : name;
     setSelectedProject(project);
@@ -523,7 +350,6 @@ export default function Viewer() {
   // Include-closed toggle
   // -------------------------------------------------------------------------
   async function handleIncludeClosedChange(v: boolean) {
-    if (!confirmDiscard()) return;
     setIncludeClosed(v);
     if (phase.tag === 'ready') {
       await loadVoids(phase.repo, selectedProject, v);
@@ -534,72 +360,51 @@ export default function Viewer() {
   // Render helpers
   // -------------------------------------------------------------------------
 
-  if (phase.tag === 'needsDb') {
+  if (phase.tag === 'welcome') {
     return (
-      <div className={styles.viewerShell}>
-        <h1 className={styles.srOnly}>Viewer</h1>
-        <TopBar />
-
-        {/* Inline DB-load error banner (replaces alert()) */}
-        {dbError && (
-          <div className={styles.errorBannerDismissible} role="alert" data-testid="db-error-banner">
-            <span>{dbError}</span>
-            <button
-              type="button"
-              className={styles.errorDismiss}
-              aria-label="Dismiss error"
-              onClick={() => setDbError(null)}
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {/* M6: Restore affordance — shown when a saved config exists */}
-        {savedConfigName && (
-          <div className={styles.restoreBanner}>
-            <span>Session &ldquo;{savedConfigName}&rdquo; was saved.</span>
-            <button
-              type="button"
-              className={styles.restoreBtn}
-              data-testid="restore-config-btn"
-              disabled={restoring}
-              onClick={() => void handleRestoreConfig()}
-            >
-              {restoring ? 'Restoring…' : 'Restore last session'}
-            </button>
-            {configStatus && (
-              <span className={styles.configStatus} data-testid="config-status">
-                {configStatus}
-              </span>
-            )}
-          </div>
-        )}
-        <DbLoader
-          onLoaded={(bytes, wb) => void handleDbLoaded(bytes, wb)}
-          api={API_URL ? { url: API_URL, onConnect: () => void handleApiConnect(API_URL) } : undefined}
+      <PageShell>
+        <Welcome
+          api={organizationApi}
+          me={phase.me}
+          onJoined={connectAgain}
+          onCreated={(o) => navigate(`/organization?org=${o.id}`)}
         />
-      </div>
+      </PageShell>
     );
   }
 
-  if (phase.tag === 'loading') {
+  const formaBanner = formaFailed && (
+    <div className={styles.errorBannerDismissible} role="alert" data-testid="forma-failed">
+      <span>Connecting Forma did not complete. Open the models of a project to try again.</span>
+      <button type="button" className={styles.errorDismiss} aria-label="Dismiss error" onClick={() => setFormaFailed(false)}>
+        ✕
+      </button>
+    </div>
+  );
+
+  if (phase.tag !== 'ready') {
     return (
       <div className={styles.viewerShell}>
         <h1 className={styles.srOnly}>Viewer</h1>
         <TopBar />
-        <div className={styles.loadingOverlay}>
-          <span className={styles.spinner} aria-hidden="true" />
-          <p className={styles.loadingLabel}>{phase.label}</p>
-        </div>
+        {formaBanner}
+        {phase.tag === 'signedOut' ? (
+          <SignInScreen apiUrl={apiUrl} />
+        ) : phase.tag === 'error' ? (
+          <ConnectionError message={phase.message} onRetry={connectAgain} />
+        ) : (
+          <div className={styles.loadingOverlay}>
+            <span className={styles.spinner} aria-hidden="true" />
+            <p className={styles.loadingLabel}>Connecting to Void Manager…</p>
+          </div>
+        )}
       </div>
     );
   }
 
   // phase.tag === 'ready'
-  const repo = phase.repo;
-  const canEditStatus = canWriteBack || savesStatus;
-  const detailRow = detailId === null ? null : effectiveVoids.find((v) => v.id === detailId) ?? null;
+  const { repo, me } = phase;
+  const detailRow = detailId === null ? null : voids.find((v) => v.id === detailId) ?? null;
 
   // Shown above the list: the reject form and the outcome of the last save.
   const notices =
@@ -680,38 +485,17 @@ export default function Viewer() {
             </select>
           </label>
         )}
-        <span
-          className={canEditStatus ? styles.badgeWritable : styles.badgeReadonly}
-          data-testid="source-badge"
-          title={
-            savesStatus
-              ? 'Status changes are saved through the Void Manager API, following Core\'s rules'
-              : canWriteBack
-                ? 'Status edits are allowed but kept in this tab only: saving them is not built yet'
-                : READ_ONLY_REASON
-          }
-        >
-          {savesStatus ? 'Saves status' : canWriteBack ? 'Writable' : 'Read-only'}
-        </span>
-
-        {/* M6: Save configuration button */}
-        <button
-          type="button"
-          className={styles.configBtn}
-          data-testid="save-config-btn"
-          onClick={() => void handleSaveConfig()}
-          title="Save current DB + 3D models to IndexedDB for quick restore"
-        >
-          Save session
-        </button>
-
-        {/* M6: Config status message */}
-        {configStatus && (
-          <span className={styles.configStatus} data-testid="config-status">
-            {configStatus}
-          </span>
-        )}
       </TopBar>
+
+      {formaBanner}
+      {me.invitations.length > 0 && (
+        <div className={styles.infoBanner} role="status" data-testid="invitation-banner">
+          <span>
+            You are invited to {me.invitations.map((i) => i.organizationName).join(' and ')}.{' '}
+            <Link to="/organization">See the invitation</Link>
+          </span>
+        </div>
+      )}
 
       {/* The list comes first in the DOM in both layouts (CSS puts it under the 3D view when
           docked at the bottom), so switching never remounts the 3D viewer. */}
@@ -733,8 +517,13 @@ export default function Viewer() {
             </>
           ) : !voidsLoading && projects.length === 0 ? (
             <div className={styles.emptyState}>
-              <p className={styles.emptyTitle}>No projects found</p>
-              <p className={styles.emptyDesc}>The database was opened successfully but contains no projects yet.</p>
+              <p className={styles.emptyTitle}>No projects yet</p>
+              <p className={styles.emptyDesc}>
+                {me.organizations.some((o) => canManage(o.role))
+                  ? 'Add the projects of your organization, and their voids appear here for every member.'
+                  : 'Your organization has no projects yet. Its owner or an admin can add them.'}{' '}
+                <Link to="/organization">Open the Organization page</Link>
+              </p>
             </div>
           ) : !voidsLoading && voids.length === 0 ? (
             <div className={styles.emptyState}>
@@ -753,9 +542,6 @@ export default function Viewer() {
               includeClosed={includeClosed}
               onIncludeClosedChange={(v) => void handleIncludeClosedChange(v)}
               onStatusChange={handleStatusChange}
-              canEditStatus={canEditStatus}
-              savesStatus={savesStatus}
-              readOnlyReason={READ_ONLY_REASON}
               notices={notices}
               headerActions={<DockToggle dock={listDock} onChange={setListDock} />}
               wide={listDock === 'bottom'}
@@ -784,11 +570,10 @@ export default function Viewer() {
         {/* 3D view with the selected void in its side panel */}
         <div className={styles.threeDPane}>
           <ThreeDViewer
-            ref={viewerRef}
-            voids={effectiveVoids}
+            voids={voids}
             hiddenVoidIds={hiddenVoidIds}
             overlay={
-              effectiveVoids.length > 0 ? (
+              voids.length > 0 ? (
                 <StatusLegend
                   counts={legendCounts}
                   active={filters.statuses}
@@ -800,10 +585,8 @@ export default function Viewer() {
             inspector={
               <VoidPanel
                 repo={repo}
-                voids={effectiveVoids}
+                voids={voids}
                 selectedIds={selectedVoidIds}
-                canEditStatus={canEditStatus}
-                readOnlyReason={READ_ONLY_REASON}
                 onStatusChange={handleStatusChange}
                 onOpenDetail={repo.getVoidDetail ? setDetailId : undefined}
                 onCommentsRead={markCommentsRead}
@@ -814,14 +597,15 @@ export default function Viewer() {
                 }}
               />
             }
-            forma={
-              formaApi && repo instanceof ApiRepository
-                ? { api: formaApi, project: selectedProject, openOnMount: formaOpenOnMount }
-                : undefined
-            }
+            forma={{ api: formaApi, project: selectedProject, openOnMount: resume != null && resume.dialog !== 'models' }}
             projectModels={
-              modelApi && repo instanceof ApiRepository && selectedProjectId !== null && selectedProject !== null
-                ? { api: modelApi, projectId: selectedProjectId, projectName: selectedProject, openOnMount: modelsOpenOnMount }
+              selectedProjectId !== null && selectedProject !== null
+                ? {
+                    api: modelApi,
+                    projectId: selectedProjectId,
+                    projectName: selectedProject,
+                    openOnMount: resume?.dialog === 'models',
+                  }
                 : undefined
             }
           />
@@ -834,7 +618,6 @@ export default function Viewer() {
           row={detailRow}
           onCommentsRead={markCommentsRead}
           projectName={selectedProject}
-          canEditStatus={canEditStatus}
           onStatusChange={handleStatusChange}
           onShowIn3D={(id) => {
             setDetailId(null);

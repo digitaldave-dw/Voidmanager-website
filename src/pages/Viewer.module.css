@@ -179,32 +179,6 @@
   outline: 1px solid var(--accent);
 }
 
-/* Write-back badge */
-.badgeWritable,
-.badgeReadonly {
-  font-size: 0.72rem;
-  padding: 0.15em 0.55em;
-  border-radius: 20px;
-  font-weight: 600;
-  cursor: default;
-}
-
-.badgeWritable {
-  font-family: var(--font-mono);
-  letter-spacing: 0.04em;
-  background: var(--ok-bg);
-  color: var(--green-400);
-  border: 1px solid var(--ok-border);
-}
-
-.badgeReadonly {
-  font-family: var(--font-mono);
-  letter-spacing: 0.04em;
-  background: var(--bg-elev);
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-}
-
 /* 3D view: takes the width the list leaves */
 .threeDPane {
   flex: 1 1 0;
@@ -256,7 +230,7 @@
   margin: 0.75rem;
 }
 
-/* Dismissible variant — shown at the top of the needsDb screen */
+/* Dismissible variant — shown above the workspace */
 .errorBannerDismissible {
   display: flex;
   align-items: flex-start;
@@ -319,41 +293,8 @@
   line-height: 1.6;
 }
 
-/* M6: Config save/restore controls — ghost-blue brand button. */
-.configBtn {
-  background: transparent;
-  color: var(--text-mid);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.25rem 0.65rem;
-  font-size: 0.78rem;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  white-space: nowrap;
-}
-
-.configBtn:hover:not(:disabled) {
-  background: var(--bg-elev);
-  border-color: var(--blue-400);
-  color: var(--text);
-}
-
-.configBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.configStatus {
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 240px;
-}
-
-/* Restore banner shown on the needsDb screen when a saved config exists */
-.restoreBanner {
+/* Good to know, above the workspace: an open invitation */
+.infoBanner {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -365,31 +306,14 @@
   flex-shrink: 0;
 }
 
-.restoreBanner span {
+.infoBanner a,
+.emptyDesc a {
+  color: var(--blue-400);
+}
+
+.infoBanner span {
   font-size: 0.82rem;
   color: var(--text-dim);
-}
-
-.restoreBtn {
-  background: var(--blue);
-  color: var(--on-accent);
-  border: 1px solid var(--blue);
-  border-radius: var(--radius);
-  padding: 0.2rem 0.65rem;
-  font-size: 0.78rem;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-  white-space: nowrap;
-}
-
-.restoreBtn:hover:not(:disabled) {
-  background: var(--blue-700);
-  border-color: var(--blue-700);
-}
-
-.restoreBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* Status saved through the API: outcome of the last save, and the reason form for rejections */

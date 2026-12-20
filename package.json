@@ -23,7 +23,6 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.16.0",
-    "sql.js": "^1.14.1",
     "three": "0.184.0",
     "web-ifc": "0.0.77"
   },
@@ -32,7 +31,6 @@
     "@types/node": "^25.9.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
-    "@types/sql.js": "^1.4.11",
     "@types/three": "0.184.1",
     "@vitejs/plugin-react": "^6.0.2",
     "jsdom": "^29.1.1",

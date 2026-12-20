@@ -20,7 +20,6 @@ import * as OBC from '@thatopen/components';
 import type { VoidRow } from '../../data/VoidRepository';
 import { buildVoidMeshes, setVoidHighlight, setVoidsHidden, setVoidsXray, voidPlacement } from './voidMeshes';
 import { readProjectOrigin, type ProjectOrigin } from '../../lib/ifcOrigin';
-import type { SavedModel } from '../config/configStore';
 import { boxesNear, sphereFromBox, unionBoxes } from './boxUtils';
 import {
   chooseNearestHit,
@@ -91,12 +90,6 @@ export interface WorldController {
    */
   loadIfc(bytes: Uint8Array, name: string, onProgress?: (p: LoadProgress) => void): Promise<LoadedModel>;
   /**
-   * Serialize all currently-loaded fragment models to their .frag byte buffers.
-   * Used by M6 config caching to avoid re-parsing IFC on restore.
-   * Returns an empty array if no models are loaded.
-   */
-  exportLoadedModels(): Promise<SavedModel[]>;
-  /**
    * Load a pre-converted fragments buffer directly (NO IFC re-parse).
    * Adds the model to the scene, fits the camera, and rebuilds the IfcIndex —
    * same post-conditions as loadIfc. `origin` is the project origin read from the model's IFC.
@@ -151,8 +144,6 @@ export interface WorldController {
   diagVoidPick(): Record<string, unknown>;
   /** Number of void meshes currently in the scene (0 until setVoids is called). */
   getVoidMeshCount(): number;
-  /** Returns true if at least one fragment model is currently loaded. */
-  hasModels(): boolean;
   /** Scene background colour, so the 3D view follows the light or dark theme. */
   setBackground(color: number): void;
   /** Dispose all GPU/WebGL resources and OBC components. */
@@ -1024,22 +1015,6 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     return results;
   }
 
-  async function exportLoadedModels(): Promise<SavedModel[]> {
-    const result: SavedModel[] = [];
-    for (const [modelId] of loadedModels) {
-      try {
-        const model = fragments.list.get(modelId);
-        if (!model) continue;
-        // API confirmed via Context7: model.getBuffer(false) → ArrayBuffer (compressed)
-        const buffer = await model.getBuffer(false);
-        result.push({ id: modelId, bytes: new Uint8Array(buffer), origin: projectOrigins.get(modelId) ?? null });
-      } catch (e) {
-        console.warn('[world] exportLoadedModels failed for', modelId, e);
-      }
-    }
-    return result;
-  }
-
   async function loadFragmentModel(id: string, bytes: Uint8Array, origin: ProjectOrigin | null = null): Promise<LoadedModel> {
     // API confirmed via Context7: fragments.core.load(ArrayBuffer, { modelId })
     // The fragments.list.onItemSet handler wires scene attachment + camera.
@@ -1113,10 +1088,6 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     return voidMeshMap.size;
   }
 
-  function hasModels(): boolean {
-    return [...loadedModels.keys()].some((id) => fragments.list.get(id) !== undefined);
-  }
-
   function dispose(): void {
     loadedModels.clear();
     projectOrigins.clear();
@@ -1142,7 +1113,6 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     clearSectionPlane,
     hasSectionPlane,
     loadIfc,
-    exportLoadedModels,
     loadFragmentModel,
     setVoids,
     setSelection,
@@ -1156,7 +1126,6 @@ export async function createWorldController(container: HTMLDivElement): Promise<
     debugInfo,
     diagVoidPick,
     getVoidMeshCount,
-    hasModels,
     setBackground: (color: number) => {
       world.scene.three.background = new THREE.Color(color);
     },

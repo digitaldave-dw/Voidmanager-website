@@ -45,11 +45,35 @@ export class SessionApi {
   }
 }
 
+const STARTED_KEY = 'vm.signin.started';
+
+/** Remembers that the user left for Microsoft, so a return without a session can be explained. */
+export function markSignInStarted(): void {
+  try {
+    sessionStorage.setItem(STARTED_KEY, '1');
+  } catch {
+    // Without storage the sign-in screen just shows no explanation.
+  }
+}
+
+/** Reads (and clears) the mark of markSignInStarted. */
+export function takeSignInStarted(): boolean {
+  try {
+    const started = sessionStorage.getItem(STARTED_KEY) !== null;
+    sessionStorage.removeItem(STARTED_KEY);
+    return started;
+  } catch {
+    return false;
+  }
+}
+
 /** Reads (and clears) `?signin=failed`, which the API adds when the Microsoft sign-in did not complete. */
 export function takeSignInFailure(location: Location = window.location): boolean {
   const params = new URLSearchParams(location.search);
   if (!params.has('signin')) return false;
   const failed = params.get('signin') === 'failed';
+  // The failure explains itself; no need to guess about cookies as well.
+  if (failed) takeSignInStarted();
   params.delete('signin');
   const query = params.toString();
   history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);

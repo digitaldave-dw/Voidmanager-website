@@ -1,7 +1,7 @@
 /**
  * The detail of one void from the API: its history and the statuses the user may choose now.
  * Fetched again when the void's status changes, so the choices and the history stay current.
- * Sources without details (a local .db) give null.
+ * Sources without details give null.
  */
 
 import { useEffect, useState } from 'react';

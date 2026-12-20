@@ -19,8 +19,6 @@ export interface VoidPanelProps {
   /** The voids of the project, with unsaved edits applied. */
   voids: VoidRow[];
   selectedIds: number[];
-  canEditStatus: boolean;
-  readOnlyReason: string;
   onStatusChange: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
   /** Opens the detail and history view; omitted for sources without history. */
   onOpenDetail?: (id: number) => void;
@@ -93,8 +91,6 @@ function ManySelected({ voids, hasComments }: { voids: VoidRow[]; hasComments: b
 function OneSelected({
   repo,
   row,
-  canEditStatus,
-  readOnlyReason,
   onStatusChange,
   onOpenDetail,
   onStep,
@@ -103,7 +99,7 @@ function OneSelected({
 }: VoidPanelProps & { row: VoidRow }) {
   const position = stepPosition?.(row.id) ?? null;
   const { detail, loading } = useVoidDetail(repo, row.id, row.status);
-  // The server says which statuses may be chosen; a local .db does not, so all are offered.
+  // The server says which statuses may be chosen; without that all are offered.
   const allowed: StatusChoice[] | null = repo.getVoidDetail ? (detail?.statusOptions ?? []) : null;
   const waiting = repo.getVoidDetail !== undefined && loading && !detail;
   const { primary, others } = planNextStep(row.status, allowed);
@@ -156,9 +152,7 @@ function OneSelected({
 
       <section className={styles.card} aria-label="Next step" style={statusVars(primary?.status ?? row.status)}>
         <div className={styles.cardLabel}>Next step</div>
-        {!canEditStatus ? (
-          <p className={styles.note}>{readOnlyReason}</p>
-        ) : waiting ? (
+        {waiting ? (
           <p className={styles.note}>Checking what you may do…</p>
         ) : (
           <>

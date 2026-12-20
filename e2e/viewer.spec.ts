@@ -1,57 +1,14 @@
-/**
- * Playwright E2E — /viewer page (read-only datagrid).
- *
- * All fixture-backed tests skip gracefully when fixtures/sample.db is absent
- * (CI without the fixture). The fixture is expected locally.
- *
- * Driving strategy: Playwright cannot call showDirectoryPicker(), so every
- * test loads the DB via the visible <input data-testid="db-file-input">.
+/*
+ * The void list on the local API in Sample mode (see sampleApi.ts).
  */
+import { test, expect } from '@playwright/test';
+import { HAS_SAMPLE_API, NEEDS_API, collectErrors, openViewer } from './sampleApi';
 
-import { test, expect, type Page } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
-
-const FIXTURE_PATH = path.resolve('fixtures/sample.db');
-const FIXTURE_EXISTS = fs.existsSync(FIXTURE_PATH);
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Navigate to /#/viewer and inject the fixture .db via the file input. */
-async function loadFixture(page: Page) {
-  const errors: string[] = [];
-  page.on('console', (msg) => {
-    // Ignore AG Grid's own dev-mode logging and debug calls we emit ourselves.
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
-
-  await page.goto('/#/viewer');
-
-  // Wait for the DB loader to appear (tryReopenSaved resolves quickly to null).
-  const fileInput = page.getByTestId('db-file-input');
-  await expect(fileInput).toBeVisible({ timeout: 10_000 });
-
-  // Inject the fixture bytes via setInputFiles (bypasses showDirectoryPicker).
-  await fileInput.setInputFiles(FIXTURE_PATH);
-
-  // Wait for the grid to appear — at least one row cell should be visible.
-  await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({
-    timeout: 20_000,
-  });
-
-  return { errors };
-}
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+test.skip(!HAS_SAMPLE_API, NEEDS_API);
 
 test.describe('Viewer — void datagrid', () => {
-  test('grid shows > 0 rows after loading fixture', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    await loadFixture(page);
+  test('the list shows the voids of all projects at first', async ({ page }) => {
+    await openViewer(page);
 
     const rows = page.locator('.ag-center-cols-container .ag-row');
     const count = await rows.count();
@@ -59,8 +16,7 @@ test.describe('Viewer — void datagrid', () => {
   });
 
   test('all visible status values are within APPROVAL_STATUSES', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    await loadFixture(page);
+    await openViewer(page);
 
     const VALID_STATUSES = [
       'concept',
@@ -86,8 +42,7 @@ test.describe('Viewer — void datagrid', () => {
   });
 
   test('a status chip in the filter bar reduces rows', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    await loadFixture(page);
+    await openViewer(page);
 
     const allRows = page.locator('.ag-center-cols-container .ag-row');
     const totalBefore = await allRows.count();
@@ -106,8 +61,7 @@ test.describe('Viewer — void datagrid', () => {
   });
 
   test('clicking a column header sorts the grid', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    await loadFixture(page);
+    await openViewer(page);
 
     // Click the Status column header (role=columnheader, not the floating filter row).
     const statusHeader = page.locator('[role="columnheader"][col-id="status"]');
@@ -121,8 +75,7 @@ test.describe('Viewer — void datagrid', () => {
   });
 
   test('column chooser can hide and re-show a column', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    await loadFixture(page);
+    await openViewer(page);
 
     // Verify Host column is visible initially.
     const hostCells = page.locator('[col-id="host"]');
@@ -152,8 +105,8 @@ test.describe('Viewer — void datagrid', () => {
   });
 
   test('zero console errors during the full flow', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    const { errors } = await loadFixture(page);
+    const errors = collectErrors(page);
+    await openViewer(page);
 
     // Interact: open chooser, sort, filter — then check no errors.
     const chooserBtn = page.getByRole('button', { name: /columns/i });
@@ -168,8 +121,7 @@ test.describe('Viewer — void datagrid', () => {
   });
 
   test('multi-row selection works (checkbox click)', async ({ page }) => {
-    test.skip(!FIXTURE_EXISTS, 'no fixture');
-    await loadFixture(page);
+    await openViewer(page);
 
     // Click the checkbox in the first data row to select it.
     const firstRowCheckbox = page.locator('.ag-center-cols-container .ag-row').first()

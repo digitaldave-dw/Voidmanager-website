@@ -1,20 +1,15 @@
 /*
  * Comments on voids through the Void Manager API (plan step 7). Needs the local API in Sample mode;
- * skipped unless E2E_API=1. See viewer-status-save.spec.ts for how to start the API and the viewer.
+ * skipped unless E2E_API=1. See sampleApi.ts for how to start the API and the viewer.
  * The sample API has comments on void 1002, and on 1007, which was merged into 1006.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { HAS_SAMPLE_API, NEEDS_API, OFFICE_PROJECT, openViewer } from './sampleApi';
 
-test.skip(process.env.E2E_API !== '1', 'needs the local API (E2E_API=1)');
+test.skip(!HAS_SAMPLE_API, NEEDS_API);
 test.describe.configure({ mode: 'serial' });
 
-async function openOfficeProject(page: Page) {
-  await page.goto('/#/viewer');
-  await page.getByTestId('api-connect').click();
-  await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('project-select').selectOption({ label: 'Sample project – office building' });
-  await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({ timeout: 30_000 });
-}
+const openOfficeProject = (page: Page) => openViewer(page, OFFICE_PROJECT);
 
 async function selectVoid(page: Page, id: number) {
   const checkbox = page.locator(`.ag-center-cols-container .ag-row[row-id="${id}"] .ag-checkbox-input`).first();

@@ -1,20 +1,15 @@
 /*
  * Filtering the void list from a column header (the filter icon opens the filter bar's menu).
- * Needs a running API in Sample mode; skipped unless E2E_API=1 (see viewer-status-save.spec.ts).
+ * Needs a running API in Sample mode; skipped unless E2E_API=1 (see sampleApi.ts).
  */
 import { test, expect } from '@playwright/test';
+import { HAS_SAMPLE_API, NEEDS_API, OFFICE_PROJECT, openViewer } from './sampleApi';
 
-test.skip(process.env.E2E_API !== '1', 'needs the local API (E2E_API=1)');
-
-const PROJECT = 'Sample project – office building';
+test.skip(!HAS_SAMPLE_API, NEEDS_API);
 
 test('the Level header filter narrows the list and marks the column', async ({ page }) => {
-  await page.goto('/#/viewer');
-  await page.getByTestId('api-connect').click();
-  await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('project-select').selectOption({ label: PROJECT });
+  await openViewer(page, OFFICE_PROJECT);
   const rows = page.locator('.ag-center-cols-container .ag-row');
-  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
   const before = await rows.count();
 
   // No per-column filter inputs; the header shows a filter icon instead.
@@ -44,12 +39,8 @@ test('the Level header filter narrows the list and marks the column', async ({ p
 });
 
 test('the void list can be docked under the 3D view and back', async ({ page }) => {
-  await page.goto('/#/viewer');
-  await page.evaluate(() => localStorage.removeItem('vm.listDock'));
-  await page.getByTestId('api-connect').click();
-  await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('project-select').selectOption({ label: PROJECT });
-  await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({ timeout: 30_000 });
+  // Every test has its own empty storage, so the list starts in its default place.
+  await openViewer(page, OFFICE_PROJECT);
 
   const workspace = page.getByTestId('workspace');
   await expect(workspace).toHaveAttribute('data-dock', 'side');
@@ -66,5 +57,4 @@ test('the void list can be docked under the 3D view and back', async ({ page }) 
   await page.getByTestId('dock-side').click();
   await expect(workspace).toHaveAttribute('data-dock', 'side');
   await expect(page.locator('.ag-header-cell[col-id="assignedTo"]')).toHaveCount(0);
-  await page.evaluate(() => localStorage.removeItem('vm.listDock'));
 });

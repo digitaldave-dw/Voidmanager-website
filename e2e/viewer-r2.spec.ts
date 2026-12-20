@@ -1,43 +1,15 @@
-/**
- * Playwright E2E — round-2 features (PLAN_v2).
- *
- * Covers: slim merged bar + resizable divider (M8), project-switch mesh rebuild
- * (M9), Zoom to / Zoom to Fit buttons + orbit (M12), model browser tree + element
- * selection routed through the unified store (M13/M11), and in-memory status
- * editing (M14: disabled for read-only sources).
- *
- * WebGL correctness is only proxied: canvas exists + non-zero size + zero console
- * errors. Selection/UI behaviour is asserted via DOM + the status badges.
- *
- * Fixture-backed tests skip gracefully when fixtures/ is absent.
+/*
+ * The viewer page's layout and 3D tools: top bar, divider, project switch, zoom, model browser. The layout
+ * tests need nothing; the others the local API in Sample mode (see sampleApi.ts) and one a local IFC.
  */
-
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { HAS_SAMPLE_API, NEEDS_API, OFFICE_PROJECT, collectErrors, openViewer3d } from './sampleApi';
 
-const DB_FIXTURE = path.resolve('fixtures/sample.db');
-const IFC_FIXTURE = path.resolve('fixtures/E_AIH_68_INS-KLI_HOM_Klimaat.ifc');
-const DB_EXISTS = fs.existsSync(DB_FIXTURE);
+// Any IFC works; gitignored, so its test is skipped when absent.
+const IFC_FIXTURE = path.resolve('fixtures/E_AIH_68_INS-E_HOM_Elektrotechnisch.ifc');
 const IFC_EXISTS = fs.existsSync(IFC_FIXTURE);
-
-/** Load the fixture DB and wait for the 3D viewer to be ready. Returns an error collector. */
-async function setupViewer(page: Page): Promise<{ errors: string[] }> {
-  const errors: string[] = [];
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
-  await page.goto('/#/viewer');
-  const dbInput = page.getByTestId('db-file-input');
-  await expect(dbInput).toBeVisible({ timeout: 10_000 });
-  await dbInput.setInputFiles(DB_FIXTURE);
-  await expect(page.getByTestId('ifc-status')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('ifc-status')).toContainText('Ready', { timeout: 60_000 });
-  await expect(page.getByTestId('void-mesh-status')).not.toContainText('voids: 0', {
-    timeout: 30_000,
-  });
-  return { errors };
-}
 
 // ---------------------------------------------------------------------------
 // M8 — layout (no fixtures needed)
@@ -48,7 +20,7 @@ test.describe('M8 — slim merged bar + layout', () => {
     await page.goto('/#/viewer');
     // The global <header class="app-nav"> must not render on the viewer route.
     await expect(page.locator('header.app-nav')).toHaveCount(0);
-    // The slim bar's nav links are present even before a DB is loaded.
+    // The slim bar's nav links are present even before the API has answered.
     await expect(page.getByRole('link', { name: 'Home' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Viewer' })).toBeVisible();
   });
@@ -64,26 +36,30 @@ test.describe('M8 — slim merged bar + layout', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Fixture-backed round-2 behaviour
+// With the voids of the sample API
 // ---------------------------------------------------------------------------
 
-test.describe('PLAN_v2 features (fixture-backed)', () => {
+test.describe('Viewer tools', () => {
+  test.skip(!HAS_SAMPLE_API, NEEDS_API);
   test.setTimeout(120_000);
 
   test('M8 — divider resizes the split; canvas stays non-zero', async ({ page }) => {
-    test.skip(!DB_EXISTS, 'no DB fixture');
-    const { errors } = await setupViewer(page);
+    const errors = collectErrors(page);
+    await openViewer3d(page);
 
     const divider = page.getByTestId('split-divider');
     await expect(divider).toBeVisible();
     const box = await divider.boundingBox();
     expect(box).not.toBeNull();
 
-    // Drag the divider up by 80px (grow the grid / shrink the 3D pane).
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    // The list is beside the 3D view: drag the divider 80px to the left.
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height / 2;
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(box!.x + box!.width / 2, box!.y - 80, { steps: 6 });
+    await page.mouse.move(x - 80, y, { steps: 6 });
     await page.mouse.up();
+    expect((await divider.boundingBox())!.x).toBeLessThan(box!.x - 40);
 
     const canvas = page.locator('canvas').first();
     const cbox = await canvas.boundingBox();
@@ -93,21 +69,11 @@ test.describe('PLAN_v2 features (fixture-backed)', () => {
   });
 
   test('M9 — switching project rebuilds void meshes without errors', async ({ page }) => {
-    test.skip(!DB_EXISTS, 'no DB fixture');
-    const { errors } = await setupViewer(page);
+    const errors = collectErrors(page);
+    await openViewer3d(page);
 
     const select = page.getByTestId('project-select');
-    // The selector may be absent if the DB has no projects — skip then.
-    const present = await select.count();
-    test.skip(present === 0, 'no project selector (no projects in DB)');
-
-    const optionValues = await select.locator('option').evaluateAll((opts) =>
-      opts.map((o) => (o as HTMLOptionElement).value),
-    );
-    const projectOption = optionValues.find((v) => v !== '');
-    test.skip(!projectOption, 'DB has no named project to switch to');
-
-    await select.selectOption(projectOption!);
+    await select.selectOption({ label: OFFICE_PROJECT });
     // Meshes rebuild for the project; the badge must still report a void count.
     await expect(page.getByTestId('void-mesh-status')).toBeVisible();
     // Switching back to "All projects" must also work.
@@ -119,8 +85,8 @@ test.describe('PLAN_v2 features (fixture-backed)', () => {
   });
 
   test('M12 — Zoom to is gated by selection; Zoom to Fit always works', async ({ page }) => {
-    test.skip(!DB_EXISTS, 'no DB fixture');
-    const { errors } = await setupViewer(page);
+    const errors = collectErrors(page);
+    await openViewer3d(page);
 
     // No selection yet → Zoom to disabled.
     await expect(page.getByTestId('zoom-to-selection')).toBeDisabled();
@@ -142,35 +108,10 @@ test.describe('PLAN_v2 features (fixture-backed)', () => {
     expect(errors, `Console errors:\n${errors.join('\n')}`).toHaveLength(0);
   });
 
-  test('M14 — read-only source: status editing is off and nothing is marked unsaved', async ({ page }) => {
-    test.skip(!DB_EXISTS, 'no DB fixture');
-    // The file-input path opens the .db without write access, so the viewer is read-only.
-    const { errors } = await setupViewer(page);
-
-    await page.waitForFunction(() => document.querySelectorAll('.ag-row').length > 0, {
-      timeout: 20_000,
-    });
-    await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
-
-    // "Set status…" is disabled and says why.
-    const bulk = page.getByTestId('bulk-status-select');
-    await expect(bulk).toBeDisabled();
-    await expect(bulk).toHaveAttribute('title', /Read-only/);
-
-    // Double-clicking a Status cell does not open an editor.
-    const statusCell = page.locator('.ag-center-cols-container .ag-row').first().locator('[col-id="status"]');
-    const before = await statusCell.textContent();
-    await statusCell.dblclick();
-    await expect(page.locator('.ag-cell-editor, .ag-popup-editor')).toHaveCount(0);
-    await expect(statusCell).toHaveText(before ?? '');
-
-    await expect(page.getByTestId('dirty-status')).toHaveCount(0);
-    expect(errors, `Console errors:\n${errors.join('\n')}`).toHaveLength(0);
-  });
-
   test('M13/M11 — model browser node selects an IFC element (store-routed)', async ({ page }) => {
-    test.skip(!DB_EXISTS || !IFC_EXISTS, 'missing DB or IFC fixture');
-    const { errors } = await setupViewer(page);
+    test.skip(!IFC_EXISTS, 'no IFC fixture');
+    const errors = collectErrors(page);
+    await openViewer3d(page);
 
     // Load the IFC so the spatial structure exists.
     await page.getByTestId('ifc-file-input').setInputFiles(IFC_FIXTURE);
@@ -204,8 +145,8 @@ test.describe('PLAN_v2 features (fixture-backed)', () => {
   });
 
   test('M10 — clicking the 3D canvas does not throw', async ({ page }) => {
-    test.skip(!DB_EXISTS, 'no DB fixture');
-    const { errors } = await setupViewer(page);
+    const errors = collectErrors(page);
+    await openViewer3d(page);
     const canvas = page.locator('canvas').first();
     const box = await canvas.boundingBox();
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
