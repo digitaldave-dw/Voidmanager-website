@@ -50,7 +50,7 @@ export interface StatusChoice {
 /**
  * The main action and the other choices for a void.
  * `allowed` is what the server says the user may choose (null when the source does not say:
- * a local .db, where every other status is offered). The main action is the next status in the
+ * then every other status is offered). The main action is the next status in the
  * normal flow when it is allowed; otherwise there is none and every choice is listed under "Other".
  */
 export function planNextStep(

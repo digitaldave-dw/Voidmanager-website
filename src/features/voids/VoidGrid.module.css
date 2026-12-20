@@ -92,7 +92,7 @@
   margin-right: auto;
 }
 
-/* M14: bulk status select + unsaved-edits badge */
+/* Bulk status select */
 .bulkSelect {
   background: var(--bg-elev);
   color: var(--text);
@@ -101,18 +101,6 @@
   padding: 0.25rem 0.45rem;
   font-size: 0.78rem;
   cursor: pointer;
-  flex-shrink: 0;
-}
-
-.dirtyBadge {
-  font-size: 0.72rem;
-  padding: 0.12em 0.5em;
-  border-radius: 20px;
-  font-weight: 600;
-  color: var(--warn);
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
-  white-space: nowrap;
   flex-shrink: 0;
 }
 

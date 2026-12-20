@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SessionApi, signInUrl, takeSignInFailure } from './SessionApi';
+import { SessionApi, markSignInStarted, signInUrl, takeSignInFailure, takeSignInStarted } from './SessionApi';
 
 const API = 'http://api.test/';
 
@@ -10,6 +10,7 @@ function json(body: unknown, status = 200): Response {
 describe('SessionApi', () => {
   afterEach(() => {
     history.replaceState(null, '', '/');
+    sessionStorage.clear();
   });
 
   it('reads the session with the cookie', async () => {
@@ -39,5 +40,19 @@ describe('SessionApi', () => {
     expect(window.location.search).toBe('?x=1');
     expect(window.location.hash).toBe('#/organization');
     expect(takeSignInFailure()).toBe(false);
+  });
+
+  it('remembers once that the user left to sign in', () => {
+    expect(takeSignInStarted()).toBe(false);
+    markSignInStarted();
+    expect(takeSignInStarted()).toBe(true);
+    expect(takeSignInStarted()).toBe(false);
+  });
+
+  it('a reported failure also clears the started mark', () => {
+    markSignInStarted();
+    history.replaceState(null, '', '/app/?signin=failed#/viewer');
+    expect(takeSignInFailure()).toBe(true);
+    expect(takeSignInStarted()).toBe(false);
   });
 });

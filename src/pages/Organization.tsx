@@ -1,25 +1,30 @@
 /**
- * Organization page (plan step 5): members and their roles, invitations by email and the projects of the
- * organization. Owner and admins manage; members see the lists. Needs the Void Manager API (VITE_API_URL).
+ * Organization page: members and their roles, requests to join, invitations by email and the projects of the
+ * organization. Owner and admins manage; members see the lists. A user without an organization gets the
+ * onboarding (Welcome) instead. Needs the Void Manager API (VITE_API_URL).
  */
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import TopBar from '../components/TopBar';
-import { signInUrl } from '../data/SessionApi';
-import { ApiError } from '../data/ApiRepository';
+import Shell from '../components/PageShell';
+import { ApiError, errorText as message } from '../data/ApiRepository';
 import {
   ASSIGNABLE_ROLES,
   OrganizationApi,
   canManage,
   formatDate,
   invitationLink,
+  startAddress,
   type AssignableRole,
   type CreatedInvitation,
   type Me,
+  type MyOrganization,
   type OrganizationDetail,
   type VisibleProject,
 } from '../data/OrganizationApi';
+import { JoinableOrganizations, MyInvitations, Welcome } from '../features/start/Onboarding';
+import SignInScreen from '../features/start/SignInScreen';
+import { ConnectionError, NoServer } from '../features/start/StartCard';
 import styles from './Organization.module.css';
 
 const API_URL: string | undefined = import.meta.env.VITE_API_URL || undefined;
@@ -27,10 +32,6 @@ const API_URL: string | undefined = import.meta.env.VITE_API_URL || undefined;
 function initials(text: string): string {
   const words = text.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean);
   return ((words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
-}
-
-function message(e: unknown): string {
-  return e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e);
 }
 
 type Load =
@@ -44,27 +45,18 @@ export default function Organization() {
   if (!api) {
     return (
       <Shell>
-        <p className={styles.notice}>The organization page needs the Void Manager API; set VITE_API_URL in .env.local.</p>
+        <NoServer />
       </Shell>
     );
   }
   return <OrganizationScreen api={api} />;
 }
 
-function Shell({ children }: { children: ReactNode }) {
-  return (
-    <div className={styles.page}>
-      <TopBar />
-      <div className={styles.content}>{children}</div>
-    </div>
-  );
-}
-
 function OrganizationScreen({ api }: { api: OrganizationApi }) {
   const [params, setParams] = useSearchParams();
   const requested = Number(params.get('org')) || null;
   const [load, setLoad] = useState<Load>({ tag: 'loading' });
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<NoticeText | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -111,44 +103,61 @@ function OrganizationScreen({ api }: { api: OrganizationApi }) {
   if (load.tag === 'signedOut') {
     return (
       <Shell>
-        <p className={styles.notice} data-testid="org-signed-out">
-          Sign in with Microsoft to see your organization.{' '}
-          <a href={signInUrl(API_URL ?? '', window.location.href)}>Sign in</a>
-        </p>
+        <SignInScreen apiUrl={API_URL ?? ''} />
       </Shell>
     );
   }
   if (load.tag === 'error') {
     return (
       <Shell>
-        <p className={styles.error} role="alert" data-testid="org-error">
-          {load.message}
-        </p>
+        <ConnectionError
+          message={load.message}
+          onRetry={() => {
+            setLoad({ tag: 'loading' });
+            void reload();
+          }}
+        />
       </Shell>
     );
   }
 
   const { me, detail, projects } = load;
+
+  /** Shows the organization the user just joined or created. */
+  const open = (organization: Pick<MyOrganization, 'id' | 'name'>, done: string) => {
+    setNotice({ kind: 'ok', text: done });
+    if (requested === organization.id) void reload();
+    else setParams({ org: String(organization.id) });
+  };
+  const joined = (o: MyOrganization) => open(o, `You joined ${o.name} as ${o.role}.`);
+
+  if (!detail) {
+    return (
+      <Shell>
+        {notice && <Notice notice={notice} />}
+        <Welcome api={api} me={me} onJoined={joined} onCreated={(o) => open(o, `${o.name} was created.`)} />
+      </Shell>
+    );
+  }
   return (
     <Shell>
       <header className={styles.header}>
         <div>
           <h1 className={styles.title} data-testid="org-name">
-            {detail?.name ?? 'Organization'}
+            {detail.name}
           </h1>
           <p className={styles.subtitle}>
             Signed in as {me.name ?? me.email}
-            {detail && <> · your role: <span data-testid="org-my-role">{detail.myRole}</span></>}
+            {' · your role: '}
+            <span data-testid="org-my-role">{detail.myRole}</span>
           </p>
         </div>
-        {detail && (
-          <div className={styles.stats}>
-            <span><b>{detail.members.length}</b> members</span>
-            {detail.invitations && <span><b>{detail.invitations.length}</b> open invitations</span>}
-            <span><b>{detail.projects.length}</b> projects</span>
-          </div>
-        )}
-        {me.organizations.length > 1 && detail && (
+        <div className={styles.stats}>
+          <span><b>{detail.members.length}</b> {detail.members.length === 1 ? 'member' : 'members'}</span>
+          {detail.invitations && <span><b>{detail.invitations.length}</b> open invitations</span>}
+          <span><b>{detail.projects.length}</b> projects</span>
+        </div>
+        {me.organizations.length > 1 && (
           <label className={styles.switcher}>
             Organization
             <select
@@ -174,22 +183,94 @@ function OrganizationScreen({ api }: { api: OrganizationApi }) {
         </p>
       )}
 
-      {notice && (
-        <p className={notice.kind === 'ok' ? styles.ok : styles.error} role="status" data-testid="org-notice" data-kind={notice.kind}>
-          {notice.text}
-        </p>
-      )}
+      {notice && <Notice notice={notice} />}
 
-      {detail ? (
-        <>
-          <Members api={api} detail={detail} me={me} act={act} />
-          {detail.invitations && <Invitations api={api} detail={detail} act={act} />}
-          <Projects api={api} detail={detail} visible={projects} act={act} />
-        </>
-      ) : (
-        <CreateOrganization api={api} act={act} />
-      )}
+      <MyInvitations api={api} invitations={me.invitations} onJoined={joined} />
+      <NextSteps detail={detail} />
+      <JoinRequests api={api} detail={detail} act={act} />
+      <Members api={api} detail={detail} me={me} act={act} />
+      {detail.invitations && <Invitations api={api} detail={detail} act={act} />}
+      <Projects api={api} detail={detail} visible={projects} act={act} />
+      <JoinableOrganizations api={api} organizations={me.joinableOrganizations} />
     </Shell>
+  );
+}
+
+interface NoticeText {
+  kind: 'ok' | 'error';
+  text: string;
+}
+
+function Notice({ notice }: { notice: NoticeText }) {
+  return (
+    <p className={notice.kind === 'ok' ? styles.ok : styles.error} role="status" data-testid="org-notice" data-kind={notice.kind}>
+      {notice.text}
+    </p>
+  );
+}
+
+/** What a new organization still needs, for its owner and admins; gone once both are done. */
+function NextSteps({ detail }: { detail: OrganizationDetail }) {
+  if (!canManage(detail.myRole)) return null;
+  const alone = detail.members.length === 1 && (detail.invitations ?? []).length === 0;
+  const empty = detail.projects.length === 0;
+  if (!alone && !empty) return null;
+  return (
+    <section className={styles.section} data-testid="org-next-steps">
+      <h2 className={styles.sectionTitle}>Next steps</h2>
+      <ul className={styles.steps}>
+        {alone && <li>Invite your team by email address, under Invitations.</li>}
+        {empty && <li>Add your projects, under Projects. Every member then sees their voids in the viewer.</li>}
+      </ul>
+    </section>
+  );
+}
+
+/** Colleagues who asked to join (null for plain members); approving makes them a member. */
+function JoinRequests({ api, detail, act }: { api: OrganizationApi; detail: OrganizationDetail; act: Act }) {
+  const requests = detail.joinRequests ?? [];
+  if (requests.length === 0) return null;
+  return (
+    <section className={styles.section} data-testid="org-join-requests">
+      <h2 className={styles.sectionTitle}>Requests to join ({requests.length})</h2>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Requested</th>
+            <th aria-label="Actions" />
+          </tr>
+        </thead>
+        <tbody>
+          {requests.map((r) => (
+            <tr key={r.id} data-testid="org-join-request" data-email={r.email}>
+              <td>{r.name ?? '–'}</td>
+              <td className={styles.mono}>{r.email}</td>
+              <td>{formatDate(r.requestedAt)}</td>
+              <td className={styles.actions}>
+                <button
+                  type="button"
+                  className={styles.primary}
+                  data-testid="join-request-approve"
+                  onClick={() => void act(() => api.approveJoinRequest(detail.id, r.id), `${r.name ?? r.email} is now a member.`)}
+                >
+                  Approve
+                </button>{' '}
+                <ConfirmButton
+                  testId="join-request-decline"
+                  label="Decline"
+                  confirm="Confirm decline"
+                  onConfirm={() =>
+                    void act(() => api.declineJoinRequest(detail.id, r.id), `The request of ${r.name ?? r.email} was declined.`)
+                  }
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -298,7 +379,6 @@ function Invitations({ api, detail, act }: { api: OrganizationApi; detail: Organ
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<AssignableRole>('member');
   const [created, setCreated] = useState<CreatedInvitation | null>(null);
-  const [copied, setCopied] = useState(false);
   const invitations = detail.invitations ?? [];
 
   async function submit(e: FormEvent) {
@@ -309,7 +389,6 @@ function Invitations({ api, detail, act }: { api: OrganizationApi; detail: Organ
     });
     if (ok) {
       setCreated(result);
-      setCopied(false);
       setEmail('');
     }
   }
@@ -344,23 +423,15 @@ function Invitations({ api, detail, act }: { api: OrganizationApi; detail: Organ
       {created && (
         <div className={styles.created} data-testid="invite-created">
           <p>
-            Send this link to <strong>{created.email}</strong>. It works once, for that email address, until{' '}
-            {formatDate(created.expiresAt)}. It is shown only now.
+            Now tell <strong>{created.email}</strong> to sign in here with that address; the invitation is then waiting
+            for them until {formatDate(created.expiresAt)}. No email is sent.
           </p>
-          <div className={styles.inline}>
-            <input readOnly value={link} className={styles.mono} aria-label="Invitation link" data-testid="invite-link" />
-            <button
-              type="button"
-              onClick={() =>
-                void navigator.clipboard?.writeText(link).then(
-                  () => setCopied(true),
-                  () => setCopied(false),
-                )
-              }
-            >
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
+          <CopyField value={startAddress()} label="Website address" testId="invite-address" />
+          <details>
+            <summary>They do not see the invitation? Send a personal link</summary>
+            <p className={styles.hint}>It works once, for that email address only, and is shown only now.</p>
+            <CopyField value={link} label="Invitation link" testId="invite-link" />
+          </details>
         </div>
       )}
 
@@ -398,6 +469,27 @@ function Invitations({ api, detail, act }: { api: OrganizationApi; detail: Organ
         </table>
       )}
     </section>
+  );
+}
+
+/** A read-only value with a Copy button. */
+function CopyField({ value, label, testId }: { value: string; label: string; testId: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className={styles.inline}>
+      <input readOnly value={value} className={styles.mono} aria-label={label} data-testid={testId} />
+      <button
+        type="button"
+        onClick={() =>
+          void navigator.clipboard?.writeText(value).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          )
+        }
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
   );
 }
 
@@ -479,41 +571,13 @@ function Projects({
           <button type="submit" className={styles.primary} data-testid="project-add" disabled={!pick}>
             Add
           </button>
-          <span className={styles.hint}>A project can be added when its owner or administrator in Void Manager is a member.</span>
+          <span className={styles.hint}>
+            {candidates.length === 0
+              ? 'You have no role in another project in Void Manager. Invite the owner of a project as admin; they can add it here.'
+              : 'A project can be added when its owner or administrator in Void Manager is a member.'}
+          </span>
         </form>
       )}
-    </section>
-  );
-}
-
-function CreateOrganization({ api, act }: { api: OrganizationApi; act: Act }) {
-  const [name, setName] = useState('');
-  return (
-    <section className={styles.section} data-testid="org-create">
-      <h2 className={styles.sectionTitle}>Create an organization</h2>
-      <p className={styles.hint}>
-        You are not in an organization yet. Create one for your company, or ask its admin for an invitation.
-      </p>
-      <form
-        className={styles.inline}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void act(() => api.createOrganization(name.trim()), `${name.trim()} was created.`);
-        }}
-      >
-        <input
-          required
-          maxLength={200}
-          placeholder="Company name"
-          aria-label="Organization name"
-          data-testid="org-create-name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <button type="submit" className={styles.primary} data-testid="org-create-submit">
-          Create
-        </button>
-      </form>
     </section>
   );
 }

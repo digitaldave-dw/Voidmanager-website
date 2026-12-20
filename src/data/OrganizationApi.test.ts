@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './ApiRepository';
-import { OrganizationApi, canManage, formatDate, invitationLink } from './OrganizationApi';
+import { OrganizationApi, canManage, companyFromEmail, formatDate, invitationLink, startAddress } from './OrganizationApi';
 
 function fakeFetch(status: number, body: unknown) {
   return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -34,6 +34,22 @@ describe('OrganizationApi', () => {
     expect(init?.body).toBeUndefined();
   });
 
+  it.each([
+    ['acceptOwnInvitation', (api: OrganizationApi) => api.acceptOwnInvitation(4), 'POST', '/api/invitations/4/accept'],
+    ['requestToJoin', (api: OrganizationApi) => api.requestToJoin(3), 'POST', '/api/organizations/3/join-requests'],
+    ['approveJoinRequest', (api: OrganizationApi) => api.approveJoinRequest(1, 8), 'POST', '/api/organizations/1/join-requests/8/approve'],
+    ['declineJoinRequest', (api: OrganizationApi) => api.declineJoinRequest(1, 8), 'DELETE', '/api/organizations/1/join-requests/8'],
+  ])('%s calls its endpoint with the cookie and no body', async (_name, call, method, path) => {
+    const fetchFn = fakeFetch(200, {});
+    await call(new OrganizationApi('http://api.test', fetchFn));
+
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toBe(`http://api.test${path}`);
+    expect(init?.method).toBe(method);
+    expect(init?.credentials).toBe('include');
+    expect(init?.body).toBeUndefined();
+  });
+
   it('throws ApiError with the server reason', async () => {
     const api = new OrganizationApi('http://api.test', fakeFetch(409, { detail: 'already a member', code: 'organization.already_member' }));
 
@@ -49,6 +65,23 @@ describe('helpers', () => {
     expect(invitationLink('a+b/c', { origin: 'https://app.test', pathname: '/Voidmanager-website/' })).toBe(
       'https://app.test/Voidmanager-website/#/invitation?token=a%2Bb%2Fc',
     );
+  });
+
+  it('sends new users to the viewer of this site, without the query', () => {
+    expect(startAddress({ origin: 'https://app.test', pathname: '/Voidmanager-website/' })).toBe(
+      'https://app.test/Voidmanager-website/#/viewer',
+    );
+  });
+
+  it.each([
+    ['ann@acme.nl', 'Acme'],
+    ['ann@mail.acme.nl', 'Acme'],
+    ['ann@acme.co.uk', 'Acme'],
+    ['ann@acme.onmicrosoft.com', 'Acme'],
+    ['ann@gmail.com', ''],
+    ['not an address', ''],
+  ])('guesses the company of %s', (email, company) => {
+    expect(companyFromEmail(email)).toBe(company);
   });
 
   it('only owner and admin manage', () => {

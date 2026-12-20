@@ -1,38 +1,28 @@
 /*
- * Status changes saved through the Void Manager API (plan step 6).
- * Needs a running API in Sample mode; skipped unless E2E_API=1, e.g.:
- *   API:    dotnet run --project src/VoidManager.Api --launch-profile http   (port 5080)
- *   Viewer: npm run dev, with VITE_API_URL=http://localhost:5080 in .env.local
- *   Test:   E2E_API=1 E2E_BASE_URL=http://localhost:5173/Voidmanager-website/ npx playwright test viewer-status-save
+ * Status changes saved through the Void Manager API, on the local API in Sample mode (see sampleApi.ts).
  * Calls the test makes to the API itself go to the API the viewer uses (read from the viewer's own
  * requests); E2E_API_URL overrides it. The sample API keeps changes in memory, so each run starts
  * from what the last one left.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { HAS_SAMPLE_API, NEEDS_API, OFFICE_PROJECT, openViewer } from './sampleApi';
 
-test.skip(process.env.E2E_API !== '1', 'needs the local API (E2E_API=1)');
+test.skip(!HAS_SAMPLE_API, NEEDS_API);
 // The tests share one in-memory API, so they run one after another, each on its own row.
 test.describe.configure({ mode: 'serial' });
-
-const PROJECT = 'Sample project – office building';
 
 /** The API the viewer talks to: E2E_API_URL, or else read from the viewer's first projects request. */
 let apiUrl = process.env.E2E_API_URL;
 
 async function openProject(page: Page) {
   const projectsRequest = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/api/projects'));
-  await page.goto('/#/viewer');
-  await page.getByTestId('api-connect').click();
+  await openViewer(page, OFFICE_PROJECT);
   if (!apiUrl) {
     const url = (await projectsRequest).url();
     apiUrl = url.slice(0, url.lastIndexOf('/api/projects'));
   } else {
     projectsRequest.catch(() => {});
   }
-  await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('project-select').selectOption({ label: PROJECT });
-  await expect(page.locator('.ag-center-cols-container .ag-row').first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('source-badge')).toHaveText('Saves status');
 }
 
 /** Selects the row at `index` and returns its row index, void id and status. */
@@ -61,7 +51,6 @@ test('a status change is saved through the API and survives a reload', async ({ 
 
   await expect(page.getByTestId('status-notice')).toHaveAttribute('data-kind', /ok|warning/);
   await expect(statusCell(page, rowIndex)).toHaveAttribute('data-status', target);
-  await expect(page.getByTestId('dirty-status')).toHaveCount(0);
 
   // A fresh page reads the saved status back from the API.
   await openProject(page);

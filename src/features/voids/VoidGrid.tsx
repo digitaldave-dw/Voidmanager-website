@@ -36,7 +36,6 @@ import {
 import type { VoidRow } from '../../data/VoidRepository';
 import { APPROVAL_STATUSES, type ApprovalStatus } from '../../data/schema';
 import { setSelection, useSelection, type SelectionRef } from '../../store/selectionStore';
-import { mergeDirty } from './statusEdit';
 import { bulkChoices, listChoices } from '../status/status';
 import StatusChip from '../status/StatusChip';
 import { useTheme } from '../../theme/theme';
@@ -309,7 +308,7 @@ function commentRank(row: VoidRow | undefined): number {
   return c ? c.newCount * 100_000 + c.count : 0;
 }
 
-function buildColumnDefs(canEditStatus: boolean, hasComments: boolean): ColDef<VoidRow>[] {
+function buildColumnDefs(hasComments: boolean): ColDef<VoidRow>[] {
   return [
     {
       colId: 'id',
@@ -327,7 +326,7 @@ function buildColumnDefs(canEditStatus: boolean, hasComments: boolean): ColDef<V
       // M14: the ONLY inline-editable column — a fixed-value select dropdown.
       // Off when nothing can save the change (read-only source).
       // Only the statuses the source allows; a row without any (closed, or the role allows none) can't be edited.
-      editable: canEditStatus ? ({ data }) => (data ? listChoices(data).length > 0 : false) : false,
+      editable: ({ data }) => (data ? listChoices(data).length > 0 : false),
       cellEditor: 'agSelectCellEditor',
       // The current status first, so the editor opens on it; choosing it again changes nothing.
       cellEditorParams: ({ data }: { data?: VoidRow }) => ({
@@ -534,18 +533,6 @@ export interface VoidGridProps {
   onIncludeClosedChange: (v: boolean) => void;
   /** Called whenever a void's status is changed in-grid (inline or bulk), with the status it had. */
   onStatusChange?: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
-  /**
-   * True when the parent saves each change (API source): the grid then does not count
-   * unsaved changes or warn before leaving the page.
-   */
-  savesStatus?: boolean;
-  /**
-   * Whether statuses may be edited. False for read-only sources: the Status cell
-   * and "Set status…" are disabled and `readOnlyReason` explains why.
-   */
-  canEditStatus?: boolean;
-  /** Tooltip on the disabled status controls. */
-  readOnlyReason?: string;
   /** Shown between the filters and the grid: the outcome of a save, the reject form. */
   notices?: ReactNode;
   /** Extra controls at the right of the title row, such as where the list is docked. */
@@ -561,8 +548,6 @@ export interface VoidGridProps {
   hasComments?: boolean;
 }
 
-const DEFAULT_READ_ONLY_REASON = 'Read-only: status changes cannot be saved from this source.';
-
 // ---------------------------------------------------------------------------
 // VoidGrid component
 // ---------------------------------------------------------------------------
@@ -573,9 +558,6 @@ export default function VoidGrid({
   includeClosed,
   onIncludeClosedChange,
   onStatusChange,
-  canEditStatus = true,
-  readOnlyReason = DEFAULT_READ_ONLY_REASON,
-  savesStatus = false,
   notices,
   headerActions,
   wide = false,
@@ -588,14 +570,14 @@ export default function VoidGrid({
   const theme = useTheme();
   const columnDefs = useMemo(
     () =>
-      buildColumnDefs(canEditStatus, hasComments).map((c) => ({
+      buildColumnDefs(hasComments).map((c) => ({
         ...c,
         hide: (wide ? HIDDEN_WHEN_WIDE : HIDDEN_BY_DEFAULT).has(c.colId ?? ''),
         ...(FILTERABLE.has(c.colId ?? '') || c.colId === 'status'
           ? { headerComponentParams: { innerHeaderComponent: FilterHeader } }
           : {}),
       })),
-    [canEditStatus, wide, hasComments],
+    [wide, hasComments],
   );
   const summary = useMemo(() => buildSummary(rows), [rows]);
 
@@ -657,24 +639,6 @@ export default function VoidGrid({
   // Guards the grid's selectionChanged handler while we programmatically reflect
   // an external (non-grid) selection, so reflection does not echo back to the store.
   const applyingExternalRef = useRef(false);
-
-  // M14: ids of voids whose status was edited in-memory (not written to the .db).
-  const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
-  // Discard dirty edits when the dataset changes (project switch / reload).
-  useEffect(() => {
-    setDirtyIds(new Set());
-  }, [rows]);
-
-  // Status edits are kept in this tab only: warn before the page is closed or reloaded.
-  useEffect(() => {
-    if (dirtyIds.size === 0) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirtyIds]);
 
   // Track which columns are visible for the chooser checkboxes.
   const [visibleCols, setVisibleCols] = useState<Set<string>>(
@@ -804,28 +768,20 @@ export default function VoidGrid({
     }
   }, [selection]);
 
-  // M14: mark a void dirty when its status is edited inline; propagate to parent.
+  // The parent saves each status change.
   const onCellValueChanged = useCallback((e: CellValueChangedEvent<VoidRow>) => {
     const id = e.data?.id;
     if (id != null && e.newValue !== e.oldValue) {
-      if (!savesStatus) setDirtyIds((prev) => mergeDirty(prev, [id]));
       onStatusChange?.(id, e.newValue as ApprovalStatus, e.oldValue as ApprovalStatus);
     }
-  }, [onStatusChange, savesStatus]);
+  }, [onStatusChange]);
 
-  // M14: bulk-apply a status to every selected row (in-memory only).
+  // Apply a status to every selected row; each change goes to the parent through onCellValueChanged.
   const handleBulkStatus = useCallback((status: ApprovalStatus) => {
-    const api = gridRef.current?.api;
-    if (!api || !canEditStatus) return;
-    const ids: number[] = [];
-    for (const node of api.getSelectedNodes()) {
-      if (node.data) {
-        node.setDataValue('status', status);
-        ids.push(node.data.id);
-      }
+    for (const node of gridRef.current?.api.getSelectedNodes() ?? []) {
+      if (node.data) node.setDataValue('status', status);
     }
-    if (ids.length > 0 && !savesStatus) setDirtyIds((prev) => mergeDirty(prev, ids));
-  }, [canEditStatus, savesStatus]);
+  }, []);
 
   const handleColumnToggle = useCallback(
     (colId: string, visible: boolean) => {
@@ -907,16 +863,6 @@ export default function VoidGrid({
         <span className={styles.selected} data-testid="selected-count">
           {selectedVoids === 0 ? 'None selected' : `${selectedVoids} selected`}
         </span>
-        {dirtyIds.size > 0 && (
-          <span
-            className={styles.dirtyBadge}
-            data-testid="dirty-status"
-            role="status"
-            title="Saving status changes is not built yet. These changes are lost when you reload the page or switch project."
-          >
-            {dirtyIds.size} {dirtyIds.size === 1 ? 'change' : 'changes'} not saved
-          </span>
-        )}
         <select
           className={styles.bulkSelect}
           data-testid="bulk-status-select"
@@ -928,14 +874,12 @@ export default function VoidGrid({
               e.target.value = '';
             }
           }}
-          disabled={!canEditStatus || bulkStatuses.length === 0}
+          disabled={bulkStatuses.length === 0}
           aria-label="Set status for the selected voids"
           title={
-            !canEditStatus
-              ? readOnlyReason
-              : bulkStatuses.length === 0
-                ? 'Your project role allows no status that fits all selected voids'
-                : 'Set the approval status for all selected rows'
+            bulkStatuses.length === 0
+              ? 'Your project role allows no status that fits all selected voids'
+              : 'Set the approval status for all selected rows'
           }
         >
           <option value="">Set status for selected…</option>

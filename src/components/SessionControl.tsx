@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SessionApi, takeSignInFailure, type Session } from '../data/SessionApi';
+import { SessionApi, markSignInStarted, takeSignInFailure, takeSignInStarted, type Session } from '../data/SessionApi';
 import styles from './TopBar.module.css';
 
 /** "Sign in with Microsoft", or who is signed in with "Sign out". Hidden while the API has no Microsoft app. */
@@ -12,7 +12,11 @@ export default function SessionControl({ apiUrl }: { apiUrl: string }) {
     let live = true;
     api
       .session()
-      .then((s) => live && setSession(s))
+      .then((s) => {
+        if (!live) return;
+        if (s.signedIn) takeSignInStarted();
+        setSession(s);
+      })
       .catch(() => live && setSession(null));
     return () => {
       live = false;
@@ -33,7 +37,7 @@ export default function SessionControl({ apiUrl }: { apiUrl: string }) {
             Sign-in did not complete
           </span>
         )}
-        <a className={styles.signIn} href={api.signInUrl(window.location.href)} data-testid="sign-in">
+        <a className={styles.signIn} href={api.signInUrl(window.location.href)} onClick={markSignInStarted} data-testid="sign-in">
           Sign in with Microsoft
         </a>
       </span>

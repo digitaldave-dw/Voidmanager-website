@@ -1,6 +1,6 @@
 /**
  * OrganizationApi: organizations, members, invitations and projects through the Void Manager API
- * (`/api/me`, `/api/organizations/...`, `/api/invitations/accept`). Every call acts as the signed-in
+ * (`/api/me`, `/api/organizations/...`, `/api/invitations/...`). Every call acts as the signed-in
  * user (Microsoft sign-in cookie, `credentials: 'include'`); refusals throw ApiError with the server's reason.
  */
 
@@ -22,6 +22,25 @@ export interface MyOrganization {
   role: OrganizationRole;
 }
 
+/** An open invitation for the signed-in user's own email address; accepted without its link. */
+export interface MyInvitation {
+  id: number;
+  organizationId: number;
+  organizationName: string;
+  role: AssignableRole;
+  /** Name of the inviter, or their email address. */
+  invitedBy: string | null;
+  expiresAt: string;
+}
+
+/** An organization of the user's own company (same Microsoft tenant as its owner) they are not in yet. */
+export interface JoinableOrganization {
+  id: number;
+  name: string;
+  /** The user asked to join and nobody has decided yet. */
+  requested: boolean;
+}
+
 export interface Me {
   id: number;
   email: string;
@@ -32,6 +51,9 @@ export interface Me {
    */
   emailVerified: boolean;
   organizations: MyOrganization[];
+  /** Empty while the email address is not verified: those invitations need their link. */
+  invitations: MyInvitation[];
+  joinableOrganizations: JoinableOrganization[];
 }
 
 export interface OrganizationMember {
@@ -67,6 +89,14 @@ export interface CreatedInvitation {
   token: string;
 }
 
+/** Someone of the owner's company who asked to join. */
+export interface JoinRequest {
+  id: number;
+  email: string;
+  name: string | null;
+  requestedAt: string;
+}
+
 export interface OrganizationDetail {
   id: number;
   name: string;
@@ -75,6 +105,8 @@ export interface OrganizationDetail {
   projects: OrganizationProject[];
   /** Open invitations; null unless the caller is owner or admin. */
   invitations: Invitation[] | null;
+  /** Open requests to join; null unless the caller is owner or admin. */
+  joinRequests: JoinRequest[] | null;
 }
 
 /** A project the signed-in user can see (GET /api/projects). */
@@ -119,6 +151,24 @@ export class OrganizationApi {
     return this.send('/api/invitations/accept', { method: 'POST', body: { token } });
   }
 
+  /** Accepts an invitation from `Me.invitations`, so without its token. */
+  acceptOwnInvitation(invitationId: number): Promise<MyOrganization> {
+    return this.send(`/api/invitations/${invitationId}/accept`, { method: 'POST' });
+  }
+
+  requestToJoin(organizationId: number): Promise<JoinableOrganization> {
+    return this.send(`/api/organizations/${organizationId}/join-requests`, { method: 'POST' });
+  }
+
+  /** The person who asked becomes a member. */
+  approveJoinRequest(organizationId: number, requestId: number): Promise<OrganizationMember> {
+    return this.send(`/api/organizations/${organizationId}/join-requests/${requestId}/approve`, { method: 'POST' });
+  }
+
+  declineJoinRequest(organizationId: number, requestId: number): Promise<void> {
+    return this.send(`/api/organizations/${organizationId}/join-requests/${requestId}`, { method: 'DELETE' });
+  }
+
   changeRole(organizationId: number, userId: number, role: AssignableRole): Promise<OrganizationMember> {
     return this.send(`/api/organizations/${organizationId}/members/${userId}`, { method: 'PUT', body: { role } });
   }
@@ -159,9 +209,26 @@ export class OrganizationApi {
   }
 }
 
+/** Where a new user starts: the viewer asks them to sign in and then shows their invitations. */
+export function startAddress(location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
+  return `${location.origin}${location.pathname}#/viewer`;
+}
+
 /** The link an invitee opens to join: this site's invitation page with the token. */
 export function invitationLink(token: string, location: { origin: string; pathname: string } = window.location): string {
   return `${location.origin}${location.pathname}#/invitation?token=${encodeURIComponent(token)}`;
+}
+
+/** Mail providers: an address there says nothing about the company. */
+const MAIL_PROVIDERS = new Set(['gmail', 'googlemail', 'outlook', 'hotmail', 'live', 'msn', 'icloud', 'me', 'yahoo', 'proton', 'protonmail', 'ziggo', 'kpnmail']);
+
+/** A first guess for the organization's name from the email domain ("ann@acme.nl" gives "Acme"), or ''. */
+export function companyFromEmail(email: string): string {
+  const labels = (email.split('@')[1] ?? '').toLowerCase().split('.').filter(Boolean);
+  // The label before the public suffix: acme.nl, mail.acme.nl and acme.co.uk all give acme.
+  const suffix = labels.length > 2 && /^(co|com|org|net|onmicrosoft)$/.test(labels[labels.length - 2]) ? 2 : 1;
+  const name = labels[labels.length - suffix - 1] ?? '';
+  return MAIL_PROVIDERS.has(name) ? '' : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /** DD-MM-YYYY in the viewer's time zone. */

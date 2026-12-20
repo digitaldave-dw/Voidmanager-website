@@ -38,6 +38,8 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev',
+    // The viewer is nothing without an API address; the specs that fake the API need one too.
+    env: { VITE_API_URL: process.env.VITE_API_URL ?? 'http://localhost:5080' },
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

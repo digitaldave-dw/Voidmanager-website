@@ -150,7 +150,6 @@ describe('ApiRepository', () => {
       expectedStatus: 'open for review',
       reason: 'Too close to the edge',
     });
-    expect(repo.savesStatus).toBe(true);
   });
 
   it('gives the server explanation when a status change is refused', async () => {

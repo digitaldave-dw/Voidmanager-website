@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 import { HashRouter, Routes, Route, Navigate, useMatch } from 'react-router-dom';
 import Home from './pages/Home';
 
-// Code-split: the viewer pulls in the heavy 3D/IFC/grid/sql.js libs (~1.4 MB).
+// Code-split: the viewer pulls in the heavy 3D/IFC/grid libs (~1.4 MB).
 // Lazy-load it so the Home route stays light and loads fast.
 const Viewer = lazy(() => import('./pages/Viewer'));
 const Organization = lazy(() => import('./pages/Organization'));

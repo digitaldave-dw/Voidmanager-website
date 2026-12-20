@@ -1,4 +1,4 @@
-/* DbLoader — the Viewer's landing / connect screen, styled as a mini hero
+/* The screens before the viewer (sign in, connection error), styled as a mini hero
    on the brand "coordination drawing" aesthetic (dark + blue/green). */
 
 .loader {
@@ -156,16 +156,6 @@
   max-width: 40ch;
 }
 
-.path {
-  background: rgba(91, 159, 224, 0.1);
-  border: 1px solid rgba(91, 159, 224, 0.18);
-  padding: 0.08em 0.4em;
-  border-radius: 4px;
-  font-family: var(--font-mono);
-  font-size: 0.82em;
-  color: var(--text-mid);
-}
-
 .connectBtn {
   display: inline-flex;
   align-items: center;
@@ -183,6 +173,8 @@
   font-size: 0.95rem;
   letter-spacing: -0.01em;
   cursor: pointer;
+  text-decoration: none;
+  box-sizing: border-box;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset,
     0 10px 24px -12px rgba(56, 163, 74, 0.6);
   transition: background-position 0.35s ease, box-shadow 0.2s ease, transform 0.12s ease;
@@ -211,48 +203,6 @@
   transform: translateX(3px);
 }
 
-.hiddenInput {
-  display: none;
-}
-
-.hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--text-dim);
-  font-size: 0.9rem;
-  position: relative;
-  z-index: 1;
-}
-
-/* Small spinner for the "checking" state. */
-.spinner {
-  display: block;
-  width: 1.05rem;
-  height: 1.05rem;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.75s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.secondaryBtn {
-  margin-top: 0.75rem;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.secondaryBtn:hover:not(:disabled) {
-  border-color: var(--blue-400);
-}
-
 .errorMsg {
   margin-top: 1rem;
   color: var(--danger);
@@ -267,7 +217,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ringDash,
   .ringDashSlow,
-  .spinner,
   .connectBtn {
     animation: none;
     transition: none;

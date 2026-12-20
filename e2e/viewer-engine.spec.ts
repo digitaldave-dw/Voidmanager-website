@@ -1,5 +1,5 @@
 /**
- * The viewer engine (world.ts) on its own, without a .db: proves the pinned That Open
+ * The viewer engine (world.ts) on its own, without voids: proves the pinned That Open
  * packages, the Fragments worker and the web-ifc WASM in public/ work together in a real browser.
  *
  * Fixtures (gitignored, tests skip when absent):
@@ -47,7 +47,7 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-test.describe('Viewer engine (no .db)', () => {
+test.describe('Viewer engine', () => {
   test('converts and shows an IFC in the browser', async ({ page }) => {
     test.skip(!fs.existsSync(IFC_FIXTURE), 'no IFC fixture');
     const errors = collectErrors(page);

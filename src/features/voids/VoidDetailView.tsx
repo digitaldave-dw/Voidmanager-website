@@ -21,7 +21,6 @@ export interface VoidDetailViewProps {
   repo: VoidRepository;
   row: VoidRow;
   projectName: string | null;
-  canEditStatus: boolean;
   onStatusChange: (id: number, status: ApprovalStatus, previous: ApprovalStatus) => void;
   onShowIn3D: (id: number) => void;
   onClose: () => void;
@@ -51,7 +50,6 @@ export default function VoidDetailView({
   repo,
   row,
   projectName,
-  canEditStatus,
   onStatusChange,
   onShowIn3D,
   onClose,
@@ -164,7 +162,7 @@ export default function VoidDetailView({
             <button type="button" className={styles.secondary} onClick={() => onShowIn3D(row.id)} data-testid="show-in-3d">
               Show in 3D
             </button>
-            {canEditStatus && primary && (
+            {primary && (
               <button
                 type="button"
                 className={styles.primary}
