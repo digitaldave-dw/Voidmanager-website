@@ -370,7 +370,7 @@ export default function ModelsDialog({ models, forma, projectId, projectName, lo
 
 function messageOf(e: unknown): string {
   if (e instanceof ModelApiError && e.code === 'model.role_required') {
-    return 'Only a project administrator or BIM coordinator can change the models of this project.';
+    return 'Only a project administrator or BIM coordinator can change the models of this project. In a project created on the website, that is the owner or an admin of the organization.';
   }
   return e instanceof Error ? e.message : String(e);
 }

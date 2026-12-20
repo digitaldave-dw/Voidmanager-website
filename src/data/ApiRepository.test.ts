@@ -45,6 +45,24 @@ describe('ApiRepository', () => {
     ]);
   });
 
+  it('keeps projects with the same name apart', async () => {
+    const same = [
+      { ...projects[0], id: 7, name: 'Alpha' },
+      { ...projects[0], id: 8, name: 'Alpha' },
+      { ...projects[0], id: 9, name: 'Alpha (2)' },
+      { ...projects[0], id: 10, name: 'Alpha' },
+    ];
+    const repo = new ApiRepository('http://api.test', fakeFetch({ '/api/projects': same, '/api/projects/8/voids?includeClosed=false': [apiVoid(11)] }));
+
+    expect(await repo.listProjects()).toEqual([
+      { id: 7, name: 'Alpha' },
+      { id: 8, name: 'Alpha (3)' },
+      { id: 9, name: 'Alpha (2)' },
+      { id: 10, name: 'Alpha (4)' },
+    ]);
+    expect((await repo.listVoids({ projectName: 'Alpha (3)' })).map((v) => v.id)).toEqual([11]);
+  });
+
   it('maps API voids to VoidRow and filters by project name', async () => {
     const fetchFn = fakeFetch({
       '/api/projects': projects,

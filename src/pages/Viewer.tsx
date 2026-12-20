@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useMemo, useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import PageShell from '../components/PageShell';
 import TopBar from '../components/TopBar';
 import { Welcome } from '../features/start/Onboarding';
@@ -272,6 +272,9 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
   // the dialog the user came from, or say that it failed.
   const [{ resume, failed }] = useState(() => takeSignInResult());
   const [formaFailed, setFormaFailed] = useState(failed);
+  // The Organization page links to a project with ?project=<id>.
+  const [params, setParams] = useSearchParams();
+  const [linkedProject] = useState(() => Number(params.get('project')) || null);
 
   // -------------------------------------------------------------------------
   // Load voids for a project
@@ -313,7 +316,7 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
           return;
         }
         // "All projects" (null) unless the user comes back to one, so the list is never empty at first.
-        const project = projs.find((p) => p.name === resume?.project)?.name ?? null;
+        const project = projs.find((p) => (resume ? p.name === resume.project : p.id === linkedProject))?.name ?? null;
         setSelectedProject(project);
         setPhase({ tag: 'ready', repo, me });
         await loadVoids(repo, project, false);
@@ -330,7 +333,7 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
     return () => {
       live = false;
     };
-  }, [apiUrl, organizationApi, attempt, resume]);
+  }, [apiUrl, organizationApi, attempt, resume, linkedProject]);
 
   // -------------------------------------------------------------------------
   // Project selector change
@@ -339,6 +342,7 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
     // Empty string means "All projects" (no filter).
     const project = name === '' ? null : name;
     setSelectedProject(project);
+    if (params.has('project')) setParams({}, { replace: true });
     // Stale selection from the previous project's voids must not linger.
     clearSelection('api');
     if (phase.tag === 'ready') {
@@ -520,7 +524,7 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
               <p className={styles.emptyTitle}>No projects yet</p>
               <p className={styles.emptyDesc}>
                 {me.organizations.some((o) => canManage(o.role))
-                  ? 'Add the projects of your organization, and their voids appear here for every member.'
+                  ? 'Create a project, or add one from the Revit add-in, and every member sees it here.'
                   : 'Your organization has no projects yet. Its owner or an admin can add them.'}{' '}
                 <Link to="/organization">Open the Organization page</Link>
               </p>
@@ -530,8 +534,8 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
               <p className={styles.emptyTitle}>No voids in this project</p>
               <p className={styles.emptyDesc}>
                 {selectedProject
-                  ? `"${selectedProject}" has no voids matching the current filter.`
-                  : 'This project has no voids yet, or all voids are closed (try enabling "Include closed voids").'}
+                  ? `"${selectedProject}" has no open voids. Voids come from the Revit add-in; you can already add models to the project in the 3D view.`
+                  : 'Your projects have no open voids yet. Voids come from the Revit add-in.'}
               </p>
             </div>
           ) : (

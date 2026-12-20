@@ -9,7 +9,7 @@
  *   PATCH /api/voids/{id}/status                        → VoidDetail (void + Core's warning)
  *
  * The API returns voids per project ID; the UI filters by project name, so names are mapped
- * to IDs from the last listProjects() call. Without a project, voids of all projects are fetched.
+ * to IDs from the last listProjects() call (a second project of the same name is listed as "name (2)"). Without a project, voids of all projects are fetched.
  * Sizes and coordinates arrive in Revit internal mm.
  *
  * Status changes are saved by the API, which checks Core's rules and the user's project role.
@@ -97,8 +97,18 @@ export class ApiRepository implements VoidRepository {
 
   async listProjects(): Promise<ProjectSummary[]> {
     const projects = await this.get<ApiProject[]>('/api/projects');
-    this.projectIds = new Map(projects.map((p) => [p.name, p.id]));
-    return projects.map((p) => ({ id: p.id, name: p.name }));
+    this.projectIds = new Map();
+    // Two companies can each have a project of the same name, and one person can see both.
+    const names = new Set(projects.map((p) => p.name));
+    for (const p of projects) {
+      let name = p.name;
+      for (let n = 2; this.projectIds.has(name); n++) {
+        const candidate = `${p.name} (${n})`;
+        if (!names.has(candidate)) name = candidate;
+      }
+      this.projectIds.set(name, p.id);
+    }
+    return [...this.projectIds].map(([name, id]) => ({ id, name }));
   }
 
   async listVoids(opts: ListVoidsOptions = {}): Promise<VoidRow[]> {

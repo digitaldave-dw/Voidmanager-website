@@ -70,6 +70,8 @@ export interface OrganizationProject {
   /** Null while Core has no valid project of that name. */
   projectId: number | null;
   addedAt: string;
+  /** Created on the website and not in the Revit add-in; removing it deletes it. */
+  isWebProject: boolean;
 }
 
 export interface Invitation {
@@ -175,6 +177,11 @@ export class OrganizationApi {
 
   removeMember(organizationId: number, userId: number): Promise<void> {
     return this.send(`/api/organizations/${organizationId}/members/${userId}`, { method: 'DELETE' });
+  }
+
+  /** A project that is not in the Revit add-in (yet). */
+  createProject(organizationId: number, name: string): Promise<OrganizationProject> {
+    return this.send(`/api/organizations/${organizationId}/projects`, { method: 'POST', body: { name } });
   }
 
   addProject(organizationId: number, projectId: number): Promise<OrganizationProject> {
