@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Shell from '../components/PageShell';
 import { ApiError, errorText as message } from '../data/ApiRepository';
 import {
@@ -220,7 +220,7 @@ function NextSteps({ detail }: { detail: OrganizationDetail }) {
       <h2 className={styles.sectionTitle}>Next steps</h2>
       <ul className={styles.steps}>
         {alone && <li>Invite your team by email address, under Invitations.</li>}
-        {empty && <li>Add your projects, under Projects. Every member then sees their voids in the viewer.</li>}
+        {empty && <li>Create your projects, or add the ones from Revit, under Projects. Every member then sees them in the viewer.</li>}
       </ul>
     </section>
   );
@@ -508,6 +508,7 @@ function Projects({
   const inOrganization = new Set(detail.projects.map((p) => p.projectId));
   const candidates = visible.filter((p) => !inOrganization.has(p.id));
   const [pick, setPick] = useState('');
+  const [name, setName] = useState('');
 
   return (
     <section className={styles.section} data-testid="org-projects">
@@ -519,6 +520,7 @@ function Projects({
           <thead>
             <tr>
               <th>Project</th>
+              <th>From</th>
               <th>Added</th>
               <th aria-label="Actions" />
             </tr>
@@ -527,18 +529,22 @@ function Projects({
             {detail.projects.map((p) => (
               <tr key={p.name} data-testid="org-project" data-project-id={p.projectId ?? ''}>
                 <td>
-                  {p.name}
+                  {p.projectId === null ? p.name : <Link to={`/viewer?project=${p.projectId}`}>{p.name}</Link>}
                   {p.projectId === null && <span className={styles.hint}> (not in Void Manager right now)</span>}
                 </td>
+                <td>{p.isWebProject ? 'Website' : 'Revit add-in'}</td>
                 <td>{formatDate(p.addedAt)}</td>
                 <td className={styles.actions}>
                   {manager && p.projectId !== null && (
                     <ConfirmButton
                       testId="project-remove"
-                      label="Remove"
-                      confirm="Confirm remove"
+                      label={p.isWebProject ? 'Delete' : 'Remove'}
+                      confirm={p.isWebProject ? 'Confirm delete' : 'Confirm remove'}
                       onConfirm={() =>
-                        void act(() => api.removeProject(detail.id, p.projectId!), `${p.name} is no longer part of ${detail.name}.`)
+                        void act(
+                          () => api.removeProject(detail.id, p.projectId!),
+                          p.isWebProject ? `${p.name} is deleted.` : `${p.name} is no longer part of ${detail.name}.`,
+                        )
                       }
                     />
                   )}
@@ -554,14 +560,51 @@ function Projects({
           className={styles.inline}
           onSubmit={(e) => {
             e.preventDefault();
+            const wanted = name.trim();
+            if (!wanted) return;
+            void act(() => api.createProject(detail.id, wanted), `${wanted} is created. Open it to add models.`).then(
+              (ok) => ok && setName(''),
+            );
+          }}
+        >
+          <input
+            type="text"
+            aria-label="Name of the new project"
+            data-testid="project-create-name"
+            placeholder="Name of the new project"
+            maxLength={200}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button type="submit" className={styles.primary} data-testid="project-create" disabled={!name.trim()}>
+            Create project
+          </button>
+          <span className={styles.hint}>
+            Use the name the project has, or will have, in the Revit add-in: adding that project later joins the two.
+          </span>
+        </form>
+      )}
+
+      {manager && candidates.length === 0 && (
+        <p className={styles.hint} data-testid="project-add-hint">
+          Projects from the Revit add-in can be added by someone with a role in them there. You have no role in another
+          project; invite its owner or administrator as admin, and they can add it here.
+        </p>
+      )}
+
+      {manager && candidates.length > 0 && (
+        <form
+          className={styles.inline}
+          onSubmit={(e) => {
+            e.preventDefault();
             const id = Number(pick);
             if (!id) return;
-            const name = candidates.find((c) => c.id === id)?.name ?? `Project ${id}`;
-            void act(() => api.addProject(detail.id, id), `${name} added to ${detail.name}.`).then((ok) => ok && setPick(''));
+            const added = candidates.find((c) => c.id === id)?.name ?? `Project ${id}`;
+            void act(() => api.addProject(detail.id, id), `${added} added to ${detail.name}.`).then((ok) => ok && setPick(''));
           }}
         >
           <select aria-label="Project to add" data-testid="project-add-select" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">{candidates.length === 0 ? 'No other projects you can see' : 'Add a project…'}</option>
+            <option value="">Add a project from Revit…</option>
             {candidates.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -572,9 +615,7 @@ function Projects({
             Add
           </button>
           <span className={styles.hint}>
-            {candidates.length === 0
-              ? 'You have no role in another project in Void Manager. Invite the owner of a project as admin; they can add it here.'
-              : 'A project can be added when its owner or administrator in Void Manager is a member.'}
+            A project can be added when its owner or administrator in the Revit add-in is a member.
           </span>
         </form>
       )}

@@ -106,6 +106,10 @@
   border-bottom: none;
 }
 
+.table a {
+  color: var(--accent);
+}
+
 .person {
   display: inline-flex;
   align-items: center;

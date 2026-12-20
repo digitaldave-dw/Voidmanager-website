@@ -23,6 +23,17 @@ describe('OrganizationApi', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ email: 'a@example.com', role: 'member' });
   });
 
+  it('creates a project by name', async () => {
+    const created = { name: 'Harbour', projectId: 1_000_000_000, addedAt: '2026-12-20T10:00:00+00:00', isWebProject: true };
+    const fetchFn = fakeFetch(201, created);
+
+    await expect(new OrganizationApi('http://api.test', fetchFn).createProject(1, 'Harbour')).resolves.toEqual(created);
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toBe('http://api.test/api/organizations/1/projects');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({ name: 'Harbour' });
+  });
+
   it('returns nothing for 204 and sends no body for a delete', async () => {
     const fetchFn = fakeFetch(204, null);
     const api = new OrganizationApi('http://api.test', fetchFn);

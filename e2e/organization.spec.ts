@@ -69,6 +69,34 @@ test('remove a project and add it back', async ({ page }) => {
   await expect(page.getByTestId('org-notice')).toContainText('added to Sample company');
 });
 
+test('create a project, open it in the viewer to add models, then delete it', async ({ page }) => {
+  await page.goto('/#/organization');
+  const name = `Harbour ${Date.now()}`;
+
+  await page.getByTestId('project-create-name').fill(name);
+  await page.getByTestId('project-create').click();
+  await expect(page.getByTestId('org-notice')).toContainText(`${name} is created.`);
+  const row = page.getByTestId('org-project').filter({ hasText: name });
+  await expect(row).toContainText('Website');
+
+  // The same name again is refused, with the reason.
+  await page.getByTestId('project-create-name').fill(name);
+  await page.getByTestId('project-create').click();
+  await expect(page.getByTestId('org-notice')).toContainText('already has a project with this name');
+
+  await row.getByRole('link', { name }).click();
+  await expect(page.getByTestId('project-select')).toHaveValue(name, { timeout: 60_000 });
+  await expect(page.getByText(`"${name}" has no open voids.`)).toBeVisible();
+  await page.getByTestId('models-open-dialog').click();
+  await expect(page.getByTestId('models-dialog')).toContainText(name);
+
+  await page.goto('/#/organization');
+  await row.getByTestId('project-remove').click();
+  await row.getByTestId('project-remove').click(); // confirm
+  await expect(page.getByTestId('org-notice')).toContainText(`${name} is deleted.`);
+  await expect(row).toHaveCount(0);
+});
+
 test('an invitation for another email address is refused', async ({ page }) => {
   // Create an invitation through the page, then open its link as the demo user (a different address).
   await page.goto('/#/organization');

@@ -10,6 +10,8 @@ The web app has two pages. **Viewer** shows the voids of the user's projects in 
 
 **The way in:** signed out → sign in with Microsoft → no projects and no organization → Welcome: accept an invitation, ask to join the organization of the same company, or create one. No email is sent: an invitation appears when the person signs in with the invited address.
 
+**Projects** come from the Revit add-in (added by someone with an administrative role in them there) or are created on the Organization page by the owner or an admin. A created project has no voids, only models; adding the Revit project of the same name later merges the two.
+
 The documents in `docs/` are from the first, local version of the viewer and describe its `.db` design.
 
 Full implementation plan: `C:\Users\taco\.claude\plans\Void manager website plan.md`

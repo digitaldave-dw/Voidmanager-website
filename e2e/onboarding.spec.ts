@@ -127,7 +127,7 @@ test('the first user of a company sets up the organization and sees what to do n
   await expect(page).toHaveURL(/#\/organization\?org=9$/);
   await expect(page.getByTestId('org-name')).toHaveText('Acme');
   await expect(page.getByTestId('org-next-steps')).toContainText('Invite your team');
-  await expect(page.getByTestId('org-next-steps')).toContainText('Add your projects');
+  await expect(page.getByTestId('org-next-steps')).toContainText('Create your projects');
 });
 
 test('an invited user joins from the welcome screen, without a link', async ({ page }) => {
