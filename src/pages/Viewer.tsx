@@ -297,13 +297,13 @@ export default function Viewer() {
   const [formaOpenOnMount, setFormaOpenOnMount] = useState(false);
   const [modelsOpenOnMount, setModelsOpenOnMount] = useState(false);
 
-  // Coming back from Autodesk sign-in (a full-page redirect): reconnect to the API, select the
-  // project again and reopen the Forma picker. A failed sign-in shows why on the start screen.
+  // Coming back from connecting Forma (a full-page redirect): reconnect to the API, select the
+  // project again and reopen the Forma picker. A failed connection shows why on the start screen.
   useEffect(() => {
     if (!API_URL) return;
     const { resume, failed } = takeSignInResult();
     if (failed) {
-      setDbError('Autodesk sign-in did not complete. Connect to the API and try "From Forma…" again.');
+      setDbError('Connecting Forma did not complete. Connect to the API and try "From Forma…" again.');
       return;
     }
     if (resume) {

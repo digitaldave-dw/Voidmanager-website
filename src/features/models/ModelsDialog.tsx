@@ -106,10 +106,10 @@ export default function ModelsDialog({ models, forma, projectId, projectName, lo
     });
   }
 
-  function signIn() {
+  function connect() {
     if (!forma) return;
     markResumeAfterSignIn({ project: projectName, dialog: 'models' });
-    window.location.assign(forma.signInUrl(window.location.href));
+    window.location.assign(forma.connectUrl(window.location.href));
   }
 
   function picked(refs: FormaModelRef[]) {
@@ -307,9 +307,9 @@ export default function ModelsDialog({ models, forma, projectId, projectName, lo
 
           {signedOut && forma && !drafts && (
             <div className={base.remembered}>
-              <span>Sign in with Autodesk to check Forma for newer versions and to convert models.</span>
-              <button type="button" className={base.secondary} onClick={signIn}>
-                Sign in with Autodesk
+              <span>Connect Forma to check for newer versions and to convert models.</span>
+              <button type="button" className={base.secondary} onClick={connect}>
+                Connect Forma
               </button>
             </div>
           )}

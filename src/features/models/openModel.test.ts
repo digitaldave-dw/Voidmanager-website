@@ -101,7 +101,7 @@ describe('openModel', () => {
   });
 
   it('opens the stored file unchecked when signed out of Autodesk', async () => {
-    const { forma, models, loader } = setup({ latest: new FormaApiError('Sign in', 401, 'forma.signed_out') });
+    const { forma, models, loader } = setup({ latest: new FormaApiError('Sign in', 401, 'forma.not_connected') });
 
     const opened = await openModel(model(), { forma, models, loader });
 
@@ -109,7 +109,7 @@ describe('openModel', () => {
   });
 
   it('asks to sign in when signed out and nothing is stored', async () => {
-    const { forma, models, loader } = setup({ latest: new FormaApiError('Sign in', 401, 'forma.signed_out') });
+    const { forma, models, loader } = setup({ latest: new FormaApiError('Sign in', 401, 'forma.not_connected') });
 
     const error = await openModel(model({ latestFragment: null }), { forma, models, loader }).catch((e: unknown) => e);
 

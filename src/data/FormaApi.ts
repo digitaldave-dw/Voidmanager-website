@@ -2,8 +2,9 @@
  * FormaApi — browse the signed-in user's Forma (Autodesk Docs) projects through the Void Manager API
  * and download IFC models from them.
  *
- * The API holds the Autodesk tokens in its sign-in cookie, so every call sends credentials and the
- * browser never sees a token. Sign-in is a full-page redirect: `/auth/login?returnUrl=<this page>`.
+ * Forma is an optional connection after the Microsoft sign-in ("Connect Forma"). The API holds the
+ * Autodesk tokens in its own Forma cookie, so every call sends credentials and the browser never sees a
+ * token. Connecting is a full-page redirect: `/auth/forma/connect?returnUrl=<this page>`.
  *
  * Calls (digitaldave-dw/VoidManagerWeb, Features/Forma):
  *   GET  /api/forma/session                                   → FormaSession
@@ -13,12 +14,13 @@
  *   GET  /api/forma/projects/{p}/folders/{f}/contents         → FormaEntry[]
  *   GET  /api/forma/projects/{p}/items/{i}/download           → FormaDownload (10-minute link)
  *   GET  /api/forma/projects/{p}/items/{i}/content            → the file, through the API
- *   POST /auth/logout
+ *   POST /auth/forma/disconnect
  */
 
 export interface FormaSession {
   configured: boolean;
-  signedIn: boolean;
+  /** Whether this browser has connected Forma (signed in with Autodesk). */
+  connected: boolean;
   name: string | null;
   email: string | null;
 }
@@ -82,7 +84,7 @@ export interface FormaVersion {
   sizeBytes: number | null;
 }
 
-/** An API error with the ProblemDetails `code`, e.g. `forma.signed_out`. */
+/** An API error with the ProblemDetails `code`, e.g. `forma.not_connected`. */
 export class FormaApiError extends Error {
   constructor(
     message: string,
@@ -132,13 +134,17 @@ export class FormaApi {
     return this.get(`/api/forma/projects/${seg(projectId)}/folders/${seg(folderId)}/contents${region(hubRegion)}`);
   }
 
-  /** Where to send the browser to sign in; Autodesk brings it back to `returnUrl`. */
-  signInUrl(returnUrl: string): string {
-    return `${this.baseUrl}/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`;
+  /**
+   * Where to send the browser to connect Forma; Autodesk brings it back to `returnUrl`. The API signs in
+   * with Microsoft first when nobody is signed in yet.
+   */
+  connectUrl(returnUrl: string): string {
+    return `${this.baseUrl}/auth/forma/connect?returnUrl=${encodeURIComponent(returnUrl)}`;
   }
 
-  async signOut(): Promise<void> {
-    await this.fetchFn(`${this.baseUrl}/auth/logout`, { method: 'POST', credentials: 'include' });
+  /** Forgets the Autodesk sign-in; the Void Manager sign-in stays. */
+  async disconnect(): Promise<void> {
+    await this.fetchFn(`${this.baseUrl}/auth/forma/disconnect`, { method: 'POST', credentials: 'include' });
   }
 
   /** The latest version of a Forma file (id and number), to tell whether a converted copy is still current. */
@@ -252,7 +258,7 @@ export function markResumeAfterSignIn(resume: FormaResume): void {
   }
 }
 
-/** Reads (and clears) the resume marker, and whether the sign-in failed (`?forma=signin-failed`). */
+/** Reads (and clears) the resume marker, and whether connecting Forma failed (`?forma=signin-failed`). */
 export function takeSignInResult(location: Location = window.location): { resume: FormaResume | null; failed: boolean } {
   let resume: FormaResume | null = null;
   try {

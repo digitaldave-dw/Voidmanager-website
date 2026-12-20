@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import TopBar from '../components/TopBar';
+import { signInUrl } from '../data/SessionApi';
 import { ApiError } from '../data/ApiRepository';
 import { OrganizationApi, type MyOrganization } from '../data/OrganizationApi';
 import styles from './Organization.module.css';
@@ -54,7 +55,7 @@ export default function Invitation() {
                 <p className={styles.error} role="alert" data-testid="invitation-error">
                   {state.text}{' '}
                   {state.signIn && (
-                    <a href={`${API_URL}/auth/login?returnUrl=${encodeURIComponent(window.location.href)}`}>Sign in</a>
+                    <a href={signInUrl(API_URL ?? '', window.location.href)}>Sign in with Microsoft</a>
                   )}
                 </p>
               )}

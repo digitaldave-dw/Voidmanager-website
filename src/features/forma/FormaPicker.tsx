@@ -1,7 +1,7 @@
 /**
  * FormaPicker — choose IFC models from Forma (Autodesk Docs) for the 3D viewer.
  *
- * Steps: sign in with Autodesk → hub → project → folders → tick .ifc files → "Load".
+ * Steps: connect Forma (sign in with Autodesk) → hub → project → folders → tick .ifc files → "Load".
  * Ticked files are kept while browsing other folders, so models from several folders federate.
  * The models last loaded for the current Void Manager project can be loaded again in one click.
  */
@@ -72,12 +72,12 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
   }, [api]);
 
   const signedOut = useCallback(() => {
-    setSession((s) => (s ? { ...s, signedIn: false, name: null, email: null } : s));
+    setSession((s) => (s ? { ...s, connected: false, name: null, email: null } : s));
   }, []);
 
   // Load whatever the current level lists.
   useEffect(() => {
-    if (!session?.signedIn) return;
+    if (!session?.connected) return;
     let cancelled = false;
     setListing({ tag: 'loading' });
 
@@ -122,7 +122,7 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
     return () => {
       cancelled = true;
     };
-  }, [api, level, session?.signedIn, signedOut]);
+  }, [api, level, session?.connected, signedOut]);
 
   // Escape closes; focus the dialog so the keyboard works at once.
   useEffect(() => {
@@ -134,13 +134,13 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  function signIn() {
+  function connect() {
     markResumeAfterSignIn({ project });
-    window.location.assign(api.signInUrl(window.location.href));
+    window.location.assign(api.connectUrl(window.location.href));
   }
 
-  async function signOut() {
-    await api.signOut().catch(() => undefined);
+  async function disconnect() {
+    await api.disconnect().catch(() => undefined);
     signedOut();
   }
 
@@ -309,7 +309,7 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
       return <p className={styles.error} role="alert">{sessionError}</p>;
     }
     if (!session) {
-      return <p className={styles.hint}>Checking your Autodesk sign-in…</p>;
+      return <p className={styles.hint}>Checking your Forma connection…</p>;
     }
     if (!session.configured) {
       return (
@@ -318,12 +318,12 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
         </p>
       );
     }
-    if (!session.signedIn) {
+    if (!session.connected) {
       return (
         <div className={styles.signIn}>
-          <p>Sign in with your Autodesk account to open models from your Forma projects. You see exactly what Forma lets you see.</p>
-          <button type="button" className={styles.primary} onClick={signIn} data-testid="forma-sign-in">
-            Sign in with Autodesk
+          <p>Connect Forma with your Autodesk account to open models from your Forma projects. You see exactly what Forma lets you see.</p>
+          <button type="button" className={styles.primary} onClick={connect} data-testid="forma-sign-in">
+            Connect Forma
           </button>
         </div>
       );
@@ -336,7 +336,7 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
     );
   }
 
-  const canBrowse = session?.signedIn === true;
+  const canBrowse = session?.connected === true;
 
   return (
     <div className={styles.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -354,8 +354,8 @@ export default function FormaPicker({ api, project, onClose, onLoad, actionLabel
           {canBrowse && session.name && (
             <span className={styles.user}>
               {session.name}
-              <button type="button" className={styles.linkBtn} onClick={() => void signOut()}>
-                Sign out
+              <button type="button" className={styles.linkBtn} onClick={() => void disconnect()}>
+                Disconnect
               </button>
             </span>
           )}

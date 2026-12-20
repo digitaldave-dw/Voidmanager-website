@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import TopBar from '../components/TopBar';
+import { signInUrl } from '../data/SessionApi';
 import { ApiError } from '../data/ApiRepository';
 import {
   ASSIGNABLE_ROLES,
@@ -111,8 +112,8 @@ function OrganizationScreen({ api }: { api: OrganizationApi }) {
     return (
       <Shell>
         <p className={styles.notice} data-testid="org-signed-out">
-          Sign in with Autodesk to see your organization.{' '}
-          <a href={`${API_URL}/auth/login?returnUrl=${encodeURIComponent(window.location.href)}`}>Sign in</a>
+          Sign in with Microsoft to see your organization.{' '}
+          <a href={signInUrl(API_URL ?? '', window.location.href)}>Sign in</a>
         </p>
       </Shell>
     );
@@ -164,6 +165,14 @@ function OrganizationScreen({ api }: { api: OrganizationApi }) {
           </label>
         )}
       </header>
+
+      {!me.emailVerified && (
+        <p className={styles.notice} data-testid="org-unverified">
+          Microsoft does not confirm {me.email} as your address, so your project roles in Void Manager do not count
+          here: you see the projects of your organizations only. Ask your IT admin to verify the email domain in
+          Microsoft Entra.
+        </p>
+      )}
 
       {notice && (
         <p className={notice.kind === 'ok' ? styles.ok : styles.error} role="status" data-testid="org-notice" data-kind={notice.kind}>

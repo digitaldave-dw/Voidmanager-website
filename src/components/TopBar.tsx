@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import BrandMark from './BrandMark';
+import SessionControl from './SessionControl';
 import { toggleTheme, useTheme } from '../theme/theme';
 import styles from './TopBar.module.css';
 
-/** The Void Manager web API; the Organization page needs it. */
-const HAS_API = Boolean(import.meta.env.VITE_API_URL);
+/** The Void Manager web API; the Organization page and the sign-in need it. */
+const API_URL: string | undefined = import.meta.env.VITE_API_URL || undefined;
+const HAS_API = Boolean(API_URL);
 
-/** Brand and nav on the left, the page's own controls (children), then the theme switch. */
+/** Brand and nav on the left, the page's own controls (children), the sign-in, then the theme switch. */
 export default function TopBar({ children }: { children?: ReactNode }) {
   const theme = useTheme();
   const link = ({ isActive }: { isActive: boolean }) => (isActive ? styles.navLinkActive : styles.navLink);
@@ -33,6 +35,7 @@ export default function TopBar({ children }: { children?: ReactNode }) {
       </nav>
       <span className={styles.barSpacer} />
       {children}
+      {API_URL && <SessionControl apiUrl={API_URL} />}
       <button
         type="button"
         className={styles.themeToggle}
