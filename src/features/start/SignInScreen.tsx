@@ -48,7 +48,7 @@ export default function SignInScreen({ apiUrl }: { apiUrl: string }) {
       {cameBack && (
         <p className={styles.errorMsg} role="alert" data-testid="sign-in-cookie-hint">
           You are still not signed in. If you did finish signing in at Microsoft, your browser is blocking the sign-in
-          cookie: allow third-party cookies for this site, or use another browser, and try again.
+          cookie: allow cookies for this site, or use another browser, and try again.
         </p>
       )}
     </StartCard>

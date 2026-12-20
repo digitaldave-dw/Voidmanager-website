@@ -105,7 +105,7 @@ Void fields relevant to the grid: `ID`, `ExternalId`, `StatusOfApproval`, `Assig
 
 - **Identifier semantics are tricky.** Void `ExternalId` may be a Revit ElementId int *or* a GUID depending on code path. Host `ExternalId` is the Revit UniqueId. IFC `GlobalId` is a derived 22-char IfcGuid (not the raw UniqueId). Resolve against real voids + the matching IFC before assuming any match strategy.
 - **`SharedArrayBuffer` / cross-origin isolation.** GitHub Pages can't set COOP/COEP headers. Use single-threaded `web-ifc` or `coi-serviceworker`. Pin `web-ifc` WASM version so worker and WASM match.
-- **Sign-in cookie.** The API sets it, so it only works when the website and the API share a domain or the browser allows third-party cookies. `SignInScreen` explains this to a user who comes back still signed out.
+- **Sign-in cookie.** The API sets it, so the website and the API must share an address or domain: browsers block third-party cookies. On Azure the API therefore shows the website on its own address (`WebApp:Origin` in the API), and `VITE_APP_URL` sends visitors of the static web app there. `SignInScreen` explains this to a user who comes back still signed out.
 - **SPA routing.** Use `HashRouter` or add a `404.html` copy of `index.html` so `/viewer` doesn't 404 on hard refresh.
 - **Coordinate space.** DB `Location` is Revit internal coords in mm; IFC uses its own units + placement. Fallback void meshes need unit scale + offset transform.
 - **Status casing.** Status strings are lowercase with spaces — store and compare exactly as listed above.
