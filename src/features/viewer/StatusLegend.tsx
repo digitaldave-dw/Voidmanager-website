@@ -37,7 +37,8 @@ export function MarkerIcon({ shape, status }: { shape: MarkerShape; status: Appr
 }
 
 export default function StatusLegend({ counts, active, onToggle, onClear }: StatusLegendProps) {
-  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== 'closed');
+  // Folded by default, so it does not cover the voids; the chips above the list show the same colours.
+  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === 'open');
   useEffect(() => {
     localStorage.setItem(OPEN_KEY, open ? 'open' : 'closed');
   }, [open]);

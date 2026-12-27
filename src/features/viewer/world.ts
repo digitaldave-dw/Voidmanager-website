@@ -21,6 +21,9 @@ import type { VoidRow } from '../../data/VoidRepository';
 import { buildVoidMeshes, setVoidHighlight, setVoidsHidden, setVoidsXray, voidPlacement } from './voidMeshes';
 import { readProjectOrigin, type ProjectOrigin } from '../../lib/ifcOrigin';
 import { boxesNear, sphereFromBox, unionBoxes } from './boxUtils';
+
+/** Smallest radius (m) the camera frames around a selected void, so its surroundings show. */
+const SELECTION_MIN_RADIUS_M = 2.5;
 import {
   chooseNearestHit,
   nearestPickable,
@@ -730,7 +733,8 @@ export async function createWorldController(container: HTMLDivElement): Promise<
 
   async function zoomToSelection(): Promise<void> {
     const box = await _selectionBox();
-    const sphere = box ? sphereFromBox(box) : null;
+    // At least a few metres across, so the void is seen with what is around it, not filling the view.
+    const sphere = box ? sphereFromBox(box, SELECTION_MIN_RADIUS_M) : null;
     if (!sphere) return;
     try {
       await world.camera.controls.fitToSphere(sphere, true);

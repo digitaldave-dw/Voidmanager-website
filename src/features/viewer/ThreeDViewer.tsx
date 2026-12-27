@@ -113,6 +113,8 @@ export default function ThreeDViewer({
   const [voidXray, setVoidXray] = useState(() => localStorage.getItem(XRAY_KEY) !== 'off');
   const initPromiseRef = useRef<Promise<void> | null>(null);
   const [voidMeshCount, setVoidMeshCount] = useState(0);
+  // The "Load IFC files" bar, closed by the user: it stays closed until the page is opened again.
+  const [emptyPromptClosed, setEmptyPromptClosed] = useState(false);
   // Tracks whether the WorldController is ready to accept setVoids calls.
   const [worldReady, setWorldReady] = useState(false);
   useEffect(() => {
@@ -638,10 +640,18 @@ export default function ThreeDViewer({
           </div>
         </div>
 
-        {/* Prompt while no model is loaded: the voids alone float in empty space */}
-        {status.tag === 'ready' && (
-          <div className={styles.emptyPrompt} data-testid="viewer-empty">
-            <p>Load the project's IFC models to see the voids in context.</p>
+        {/* Prompt while no model is loaded: the voids alone float in empty space. With voids in the
+            scene it is a small bar at the top that can be closed, so it does not hide them. */}
+        {status.tag === 'ready' && !(voids.length > 0 && emptyPromptClosed) && (
+          <div
+            className={`${styles.emptyPrompt} ${voids.length > 0 ? styles.emptyPromptCompact : ''}`}
+            data-testid="viewer-empty"
+          >
+            <p>
+              {voids.length > 0
+                ? 'Voids shown without a model.'
+                : "Load the project's IFC models to see the voids in context."}
+            </p>
             <div className={styles.emptyActions}>
               <button type="button" className={styles.primaryBtn} onClick={handleLoadButtonClick}>
                 Load IFC files
@@ -653,6 +663,17 @@ export default function ThreeDViewer({
               ) : forma && (
                 <button type="button" className={styles.loadBtn} onClick={() => setFormaOpen(true)}>
                   From Forma…
+                </button>
+              )}
+              {voids.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.emptyClose}
+                  onClick={() => setEmptyPromptClosed(true)}
+                  aria-label="Close this message"
+                  title="Close this message"
+                >
+                  ×
                 </button>
               )}
             </div>

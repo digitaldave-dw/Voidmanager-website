@@ -186,9 +186,10 @@ export function formatHost(host: string | null | undefined): string {
 /** "Ø 270" for a round void, "500 × 400" for a rectangle (mm); "—" when the size is missing or garbage. */
 export function formatSize(row: VoidRow): string {
   const ok = (v: number | null | undefined): v is number => v != null && isFinite(v) && v > 0 && v <= MAX_SIZE_MM;
-  if (row.type === 'circle') return ok(row.sizeMm.diameter) ? `Ø ${row.sizeMm.diameter}` : '—';
+  // Whole millimetres: sizes from a model in feet and inches come as 236.2 or 160.3.
+  if (row.type === 'circle') return ok(row.sizeMm.diameter) ? `Ø ${Math.round(row.sizeMm.diameter)}` : '—';
   const { width, height } = row.sizeMm;
-  return ok(width) && ok(height) ? `${width} × ${height}` : '—';
+  return ok(width) && ok(height) ? `${Math.round(width)} × ${Math.round(height)}` : '—';
 }
 
 /** Human-readable label for each column ID (used in column chooser). */
@@ -314,7 +315,8 @@ function buildColumnDefs(hasComments: boolean): ColDef<VoidRow>[] {
       colId: 'id',
       headerName: 'ID',
       field: 'id',
-      width: 84,
+      // Wide enough for ten digits (the numbers of voids sent from Revit start at 1000000000).
+      width: 112,
       sortable: true,
       cellClass: styles.idCell,
     },

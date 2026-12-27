@@ -147,7 +147,7 @@ export default function VoidDetailView({
       >
         <header className={styles.header}>
           <nav className={styles.crumbs} aria-label="Where you are">
-            <span>{projectName ?? 'All projects'}</span>
+            <span>{projectName ?? 'Project'}</span>
             <span aria-hidden="true">/</span>
             <span>Voids</span>
             <span aria-hidden="true">/</span>

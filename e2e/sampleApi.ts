@@ -22,7 +22,7 @@ export function collectErrors(page: Page): string[] {
   return errors;
 }
 
-/** The viewer connects by itself; waits for the void list, of one project or of all of them. */
+/** The viewer connects by itself and shows one project; waits for its void list. */
 export async function openViewer(page: Page, project?: string): Promise<void> {
   await page.goto('/#/viewer');
   await expect(page.getByTestId('project-select')).toBeVisible({ timeout: 60_000 });
