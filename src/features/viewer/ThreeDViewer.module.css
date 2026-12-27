@@ -356,8 +356,43 @@
   line-height: 1.4;
 }
 
+/* With voids in the scene: one line at the top, under the toolbar. */
+.emptyPromptCompact {
+  top: 3.4rem;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: calc(100% - 1rem);
+  padding: 0.4rem 0.5rem 0.4rem 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.emptyPromptCompact p {
+  margin: 0;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.emptyClose {
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 0.15rem 0.4rem;
+  border: none;
+  background: transparent;
+  color: var(--text-mid);
+  cursor: pointer;
+}
+
+.emptyClose:hover {
+  color: var(--text);
+}
+
 .emptyActions {
   display: flex;
+  align-items: center;
   justify-content: center;
   gap: 0.5rem;
 }
