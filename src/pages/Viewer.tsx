@@ -54,6 +54,25 @@ function describeVoids(changes: PendingStatus[]): string {
   return changes.length === 1 ? `void ${changes[0].id}` : `${changes.length} voids`;
 }
 
+const LAST_PROJECT_KEY = 'vm.lastProject';
+
+/** The project chosen last time in this browser; storage may be unavailable (private mode). */
+function readLastProject(): string | null {
+  try {
+    return localStorage.getItem(LAST_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberLastProject(name: string): void {
+  try {
+    localStorage.setItem(LAST_PROJECT_KEY, name);
+  } catch {
+    // Not remembered; the first project is shown next time.
+  }
+}
+
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -280,11 +299,16 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
   // Load voids for a project
   // -------------------------------------------------------------------------
   async function loadVoids(repo: VoidRepository, projectName: string | null, closed: boolean) {
+    // Always one project: voids of different projects in one list and one 3D view would be mixed up.
+    if (projectName === null) {
+      setVoids([]);
+      return;
+    }
     setVoidsLoading(true);
     setVoidsError(null);
     try {
       const rows = await repo.listVoids({
-        projectName: projectName ?? undefined,
+        projectName,
         includeClosed: closed,
       });
       setVoids(rows);
@@ -315,8 +339,13 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
           setPhase({ tag: 'welcome', me });
           return;
         }
-        // "All projects" (null) unless the user comes back to one, so the list is never empty at first.
-        const project = projs.find((p) => (resume ? p.name === resume.project : p.id === linkedProject))?.name ?? null;
+        // The project the user comes back to or was linked to, else the one chosen last time, else the first.
+        const remembered = readLastProject();
+        const project =
+          projs.find((p) => (resume ? p.name === resume.project : p.id === linkedProject))?.name ??
+          projs.find((p) => p.name === remembered)?.name ??
+          projs[0]?.name ??
+          null;
         setSelectedProject(project);
         setPhase({ tag: 'ready', repo, me });
         await loadVoids(repo, project, false);
@@ -339,9 +368,9 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
   // Project selector change
   // -------------------------------------------------------------------------
   async function handleProjectChange(name: string) {
-    // Empty string means "All projects" (no filter).
-    const project = name === '' ? null : name;
+    const project = name;
     setSelectedProject(project);
+    rememberLastProject(project);
     if (params.has('project')) setParams({}, { replace: true });
     // Stale selection from the previous project's voids must not linger.
     clearSelection('api');
@@ -480,7 +509,6 @@ function ViewerScreen({ apiUrl }: { apiUrl: string }) {
               value={selectedProject ?? ''}
               onChange={(e) => void handleProjectChange(e.target.value)}
             >
-              <option value="">All projects</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.name}>
                   {p.name}

@@ -76,11 +76,12 @@ test.describe('Viewer tools', () => {
     await select.selectOption({ label: OFFICE_PROJECT });
     // Meshes rebuild for the project; the badge must still report a void count.
     await expect(page.getByTestId('void-mesh-status')).toBeVisible();
-    // Switching back to "All projects" must also work.
-    await select.selectOption('');
-    await expect(page.getByTestId('void-mesh-status')).not.toContainText('voids: 0', {
-      timeout: 30_000,
-    });
+    // And to another project: there is no "All projects", which mixed the voids of different projects.
+    const names = await select.locator('option').allTextContents();
+    expect(names).not.toContain('All projects');
+    const other = names.find((n) => n !== OFFICE_PROJECT);
+    if (other !== undefined) await select.selectOption({ label: other });
+    await expect(page.getByTestId('void-mesh-status')).toBeVisible();
     expect(errors, `Console errors:\n${errors.join('\n')}`).toHaveLength(0);
   });
 
